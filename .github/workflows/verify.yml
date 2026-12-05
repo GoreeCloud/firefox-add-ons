@@ -1,0 +1,52 @@
+name: Verify Firefox source
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate manifest and syntax
+        run: |
+          python3 -m json.tool extensions/chatgpt-enhancer/manifest.json >/dev/null
+          python3 -m py_compile extensions/chatgpt-enhancer/tests/firefox_smoke.py
+          for f in extensions/chatgpt-enhancer/*.js; do node --check "$f"; done
+      - name: Unit tests
+        run: node --test extensions/chatgpt-enhancer/tests/core.test.cjs
+      - name: Reproducible unsigned package
+        id: package
+        run: |
+          python3 tools/package_extension.py
+          sha256sum dist/*.xpi > /tmp/package.sha256
+          python3 tools/package_extension.py
+          sha256sum -c /tmp/package.sha256
+
+      - name: Verify official icon and package resources
+        run: |
+          version=$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')
+          python3 tools/verify_extension_icon.py "dist/chatgpt-enhancer-$version-unsigned.xpi"
+      - name: Controlled Firefox runtime and file recovery
+        timeout-minutes: 8
+        run: |
+          firefox --version
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --backup-qualification --firefox firefox --workdir "$work" "dist/chatgpt-enhancer-$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')-unsigned.xpi"
+      - name: Keyboard and responsive accessibility qualification
+        timeout-minutes: 8
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --accessibility-qualification --firefox firefox --workdir "$work" "dist/chatgpt-enhancer-$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')-unsigned.xpi"
+
+      - name: Full controlled Firefox upgrade regression
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --upgrade --firefox firefox --workdir "$work" "dist/chatgpt-enhancer-$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')-unsigned.xpi"

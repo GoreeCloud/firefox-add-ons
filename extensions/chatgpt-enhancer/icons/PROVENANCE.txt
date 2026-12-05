@@ -1,0 +1,5 @@
+Official Prompt Mark — founder approved 2026-12-05 CST.
+Source: https://github.com/GoreeCloud/brand-assets/blob/d957cb29c3ca6d2896e2b0f437ed3f7a8826da19/products/chatgpt-enhancer/app-icon.svg
+SHA256: 12d96d847925cbe8dee0c94d0587d0b5e055dabcec73fcebceabbd2cca237077
+Exact original approved candidate retained centrally. Only SVG title and description changed.
+Inherited MIT glyph copyright/license: LICENSE-GC-UI.txt. No additional public composite artwork or trademark grant.

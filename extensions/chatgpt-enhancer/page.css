@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: MIT */
+html.gc-wide main [data-message-author-role] { max-width: none !important; }
+html.gc-wide main .group\/turn { max-width: min(96vw, 1100px) !important; }
+html.gc-wrap main pre {white-space:pre-wrap!important;overflow-wrap:anywhere;}
+html.gc-wrap main pre code {white-space:inherit!important;}
+
+/* Only positively identified project settings dialogs, never the chat composer. */
+.gc-project-instructions-dialog {
+  box-sizing: border-box !important;
+  width: min(960px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  max-height: calc(100dvh - 32px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+}
+textarea.gc-project-instructions-editor {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-height: min(460px, 48dvh) !important;
+  max-height: 70dvh !important;
+  resize: vertical !important;
+  overflow-y: auto !important;
+  line-height: 1.55 !important;
+}
+@media (max-width: 600px), (max-height: 600px) {
+  .gc-project-instructions-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+  textarea.gc-project-instructions-editor {
+    min-height: 38dvh !important;
+    max-height: 65dvh !important;
+  }
+}
+
+/* Character count stays in the native editor's flow; no overlay or text changes. */
+.gc-project-character-counter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 6px 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+.gc-project-character-counter[data-state="near"] { font-weight: 600; }
+.gc-project-character-counter[data-state="full"],
+.gc-project-character-counter[data-state="over"] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.gc-project-counter-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
