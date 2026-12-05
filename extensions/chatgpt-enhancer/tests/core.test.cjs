@@ -15,7 +15,7 @@ test("stale edits and deletion cannot overwrite concurrent changes",()=>{
 });
 test("serialized writer preserves simultaneous independent changes and survives rejected edits",async()=>{
  let raw;
- const storage={async get(k){await new Promise(r=>setTimeout(r,2));return {[k]:raw};},async set(v){await new Promise(r=>setTimeout(r,2));raw=structuredClone(v.key);}};
+ const storage={async get(k){await new Promise(r=>setTimeout(r,2));return {key:raw};},async set(v){await new Promise(r=>setTimeout(r,2));raw=structuredClone(v.key);}};
  const write=C.writer(storage,"key");
  const a={id:"a",title:"A",body:"One"},b={id:"b",title:"B",body:"Two"};
  await Promise.all([write({kind:"create",prompt:a}),write({kind:"create",prompt:b})]);
@@ -30,4 +30,30 @@ test("reject corrupt storage and preserve backup recoverability",()=>{
  const large=Array.from({length:60},(_,i)=>({id:"p"+i,title:"Large",body:"x".repeat(20000),tags:[],favorite:false}));
  assert.throws(()=>C.backup(large),/backup limit/);
  assert.deepEqual(C.parseBackup(C.backup(C.starters)),C.starters);
+});
+
+test("legacy snippets retain content, preserve empty library and never import drafts",()=>{
+ const legacy={snippets:[{id:"old",name:"Original",body:"Keep this exactly",tags:["Private"]}],draftRecovery:true};
+ const input={[C.LEGACY]:legacy,"gcce.drafts.v1":{"secret":"not imported"}};
+ const original=structuredClone(input);
+ const result=C.fromStorage(input,"new");
+ assert.deepEqual(result,[{id:"legacy-1",title:"Original",body:"Keep this exactly",tags:["Private"],favorite:false}]);
+ assert.deepEqual(input,original);
+ assert.deepEqual(C.fromStorage({...input,new:[]},"new"),[]);
+ assert.deepEqual(C.fromStorage({[C.LEGACY]:{snippets:[]}},"new"),[]);
+ const envelope={formatVersion:1,product:"GoreeCloud ChatGPT Enhancer",geckoId:"chatgpt-enhancer@goreecloud.com",settings:legacy};
+ assert.deepEqual(C.parseBackup(JSON.stringify(envelope)),result);
+ assert.throws(()=>C.parseBackup(JSON.stringify({...envelope,geckoId:"other"})));
+ assert.throws(()=>C.legacySnippets({snippets:[{name:"bad",body:""}]}));
+});
+test("first mutation retains legacy prompts and never overwrites legacy keys",async()=>{
+ const data={[C.LEGACY]:{snippets:[{name:"Old",body:"Legacy body"}]},"gcce.drafts.v1":{"secret":"retain"}};
+ const original=structuredClone(data);
+ const storage={async get(){return structuredClone(data)},async set(v){Object.assign(data,structuredClone(v))}};
+ const write=C.writer(storage,"new");
+ await write({kind:"create",prompt:{id:"fresh",title:"Fresh",body:"New prompt"}});
+ assert.equal(data.new.length,2);
+ assert.equal(data.new[1].body,"Legacy body");
+ assert.deepEqual(data[C.LEGACY],original[C.LEGACY]);
+ assert.deepEqual(data["gcce.drafts.v1"],original["gcce.drafts.v1"]);
 });

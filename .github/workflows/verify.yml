@@ -13,6 +13,7 @@ jobs:
       - name: Validate manifest and syntax
         run: |
           python3 -m json.tool extensions/chatgpt-enhancer/manifest.json >/dev/null
+          python3 -m py_compile extensions/chatgpt-enhancer/tests/firefox_smoke.py
           for f in extensions/chatgpt-enhancer/*.js; do node --check "$f"; done
       - name: Unit tests
         run: node --test extensions/chatgpt-enhancer/tests/core.test.cjs

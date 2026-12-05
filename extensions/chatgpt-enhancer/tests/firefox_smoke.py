@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""First-party controlled Firefox smoke; never use a real browser profile."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shlex
+import socket
+import socketserver
+import select
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ADDON = "chatgpt-enhancer@goreecloud.com"
+ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
+SHADOW = "shadow-6066-11e4-a52e-4f735466cecf"
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        body = b"""<!doctype html><meta charset=utf-8><title>Isolated fixture</title>
+        <main><div data-message-author-role=user>Fixture question</div>
+        <div data-message-author-role=assistant>Fixture answer</div>
+        <form><textarea id=prompt-textarea aria-label=Prompt></textarea>
+        <button>Send</button></form></main>
+        <script>window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+class FixtureProxy(socketserver.StreamRequestHandler):
+    """CONNECT only the exact synthetic ChatGPT host to the loopback fixture."""
+    def handle(self):
+        self.connection.settimeout(15)
+        first=self.rfile.readline(4096)
+        if first not in (b"CONNECT chatgpt.com:443 HTTP/1.1\r\n",b"CONNECT chatgpt.com:443 HTTP/1.0\r\n"):
+            self.wfile.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            return
+        for _ in range(80):
+            line=self.rfile.readline(4096)
+            if line in (b"\r\n",b"\n"):break
+            if not line:return
+        else:return
+        with socket.create_connection(("127.0.0.1",self.server.fixture_port),timeout=5) as upstream:
+            self.wfile.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            self.wfile.flush()
+            sockets=(self.connection,upstream)
+            while True:
+                ready,_,_=select.select(sockets,[],[],30)
+                if not ready:return
+                for src in ready:
+                    data=src.recv(65536)
+                    if not data:return
+                    (upstream if src is self.connection else self.connection).sendall(data)
+
+class ProxyServer(socketserver.ThreadingTCPServer):
+    daemon_threads=True
+
+def port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+class Marionette:
+    def __init__(self, p, proc):
+        deadline = time.monotonic()+35
+        while True:
+            try:
+                self.sock = socket.create_connection(("127.0.0.1",p), timeout=3)
+                break
+            except OSError:
+                if proc.poll() is not None or time.monotonic()>deadline:
+                    raise RuntimeError("Isolated Firefox Marionette unavailable")
+                time.sleep(.3)
+        self.sock.settimeout(30)
+        self.io=self.sock.makefile("rb")
+        self.seq=0
+        self.recv()
+    def recv(self):
+        n=b""
+        while True:
+            b=self.io.read(1)
+            if not b: raise EOFError("Marionette closed")
+            if b==b":": break
+            n+=b
+        return json.loads(self.io.read(int(n)))
+    def call(self, name, **args):
+        self.seq+=1
+        payload=json.dumps([0,self.seq,name,args]).encode()
+        self.sock.sendall(str(len(payload)).encode()+b":"+payload)
+        result=self.recv()
+        if result[1]!=self.seq: raise RuntimeError("Unexpected Marionette response")
+        if result[2]: raise RuntimeError(name+": "+str(result[2].get("error"))+" "+str(result[2].get("message"))[:300])
+        return result[3]
+    def js(self, script, *args):
+        return self.call("WebDriver:ExecuteScript",script=script,args=list(args),newSandbox=True).get("value")
+    def find(self, css):
+        return self.call("WebDriver:FindElement",using="css selector",value=css)["value"][ELEMENT]
+    def shadow_find(self, root, css):
+        return self.call("WebDriver:FindElementFromShadowRoot",shadowRoot=root,using="css selector",value=css)["value"][ELEMENT]
+    def click(self, id):
+        self.call("WebDriver:ElementClick",id=id)
+    def close(self):
+        self.io.close();self.sock.close()
+
+def until(fn):
+    end=time.monotonic()+15
+    while True:
+        try:
+            value=fn()
+            if value: return value
+        except RuntimeError:
+            if time.monotonic()>end: raise
+        if time.monotonic()>end: raise AssertionError("Timed out")
+        time.sleep(.2)
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
+    parser.add_argument("--workdir",type=Path,required=True,help="Existing private directory accessible to Firefox")
+    parser.add_argument("xpi",type=Path)
+    args=parser.parse_args()
+    assert args.workdir.is_dir()
+    with tempfile.TemporaryDirectory(prefix="gc-enhancer-fixture-",dir=args.workdir) as temp:
+        work=Path(temp);profile=work/"profile";profile.mkdir()
+        xpi=work/"candidate.xpi";xpi.write_bytes(args.xpi.read_bytes())
+        cert=work/"cert.pem";key=work/"key.pem"
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=chatgpt.com","-addext","subjectAltName=DNS:chatgpt.com"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        server=ThreadingHTTPServer(("127.0.0.1",0),Fixture)
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,key)
+        server.socket=ctx.wrap_socket(server.socket,server_side=True)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        proxy=ProxyServer(("127.0.0.1",0),FixtureProxy)
+        proxy.fixture_port=server.server_address[1]
+        threading.Thread(target=proxy.serve_forever,daemon=True).start()
+        mp=port()
+        # The loopback proxy rejects every external destination; only the fixture is reachable.
+        prefs={"marionette.port":mp,"marionette.enabled":True,"network.trr.mode":5,"network.proxy.type":1,"network.proxy.http":"127.0.0.1","network.proxy.http_port":proxy.server_address[1],"network.proxy.ssl":"127.0.0.1","network.proxy.ssl_port":proxy.server_address[1],"network.proxy.no_proxies_on":"localhost,127.0.0.1","browser.startup.page":0,"browser.shell.checkDefaultBrowser":False,"datareporting.policy.dataSubmissionEnabled":False,"browser.newtabpage.enabled":False}
+        (profile/"user.js").write_text("\n".join("user_pref("+json.dumps(k)+", "+json.dumps(v)+");" for k,v in prefs.items()))
+        with (work/"firefox.log").open("wb") as log:
+            proc=subprocess.Popen(shlex.split(args.firefox)+["--headless","--no-remote","--profile",str(profile),"--marionette","about:blank"],stdout=log,stderr=log,start_new_session=True)
+            m=None
+            try:
+                m=Marionette(mp,proc)
+                session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
+                print("PASS isolated Firefox session",flush=True)
+                result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                assert result.get("value")==ADDON or result.get("id")==ADDON, result
+                print("PASS exact candidate temporary install",flush=True)
+                url="https://chatgpt.com/"
+                m.call("WebDriver:Navigate",url=url)
+                host=until(lambda:m.find("#gc-enhancer-host"))
+                root=m.call("WebDriver:GetShadowRoot",id=host)["value"][SHADOW]
+                print("PASS real origin content script and shadow root",flush=True)
+                m.click(m.shadow_find(root,".launcher"))
+                assert m.shadow_find(root,".panel")
+                print("PASS launcher opens panel",flush=True)
+                # Select first starter, open preview and insert without submitting.
+                m.click(m.shadow_find(root,".item .row:last-child button"))
+                m.click(m.shadow_find(root,".body button.primary"))
+                assert "Explain" in m.js("return document.querySelector('#prompt-textarea').value")
+                assert m.js("return window.sent") == 0
+                print("PASS composer insertion without sending",flush=True)
+                m.click(m.shadow_find(root,".launcher"))
+                m.click(m.shadow_find(root,".toolbar button.primary"))
+                title=m.shadow_find(root,".body label input")
+                m.call("WebDriver:ElementSendKeys",id=title,text="Fixture saved prompt")
+                prompt=m.shadow_find(root,".body textarea")
+                m.call("WebDriver:ElementSendKeys",id=prompt,text="Synthetic content only")
+                m.click(m.shadow_find(root,".body button.primary"))
+                until(lambda:"Fixture saved prompt" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"])
+                print("PASS real extension background storage write",flush=True)
+                m.call("WebDriver:Refresh")
+                host=until(lambda:m.find("#gc-enhancer-host"))
+                root=m.call("WebDriver:GetShadowRoot",id=host)["value"][SHADOW]
+                m.click(m.shadow_find(root,".launcher"))
+                assert "Fixture saved prompt" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
+                print("PASS storage survives page reload",flush=True)
+                # Open the same saved prompt for editing in two independent tabs.
+                m.click(m.shadow_find(root,".item .row:last-child button:nth-child(2)"))
+                first=m.call("WebDriver:GetWindowHandle")["value"]
+                second=m.call("WebDriver:NewWindow",type="tab")
+                second=second.get("value",second)["handle"]
+                m.call("WebDriver:SwitchToWindow",handle=second)
+                m.call("WebDriver:Navigate",url=url)
+                other=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.shadow_find(other,".launcher"))
+                m.click(m.shadow_find(other,".item .row:last-child button:nth-child(2)"))
+                m.call("WebDriver:SwitchToWindow",handle=first)
+                field=m.shadow_find(root,".body label input")
+                m.call("WebDriver:ElementClear",id=field)
+                m.call("WebDriver:ElementSendKeys",id=field,text="First tab change")
+                m.click(m.shadow_find(root,".body button.primary"))
+                until(lambda:"First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"])
+                m.call("WebDriver:SwitchToWindow",handle=second)
+                field=m.shadow_find(other,".body label input")
+                m.call("WebDriver:ElementClear",id=field)
+                m.call("WebDriver:ElementSendKeys",id=field,text="Conflicting second tab")
+                m.click(m.shadow_find(other,".body button.primary"))
+                until(lambda:"changed in another tab" in m.call("WebDriver:GetElementText",id=m.shadow_find(other,".status"))["value"])
+                m.call("WebDriver:Refresh")
+                other=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.shadow_find(other,".launcher"))
+                assert "First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(other,".item strong"))["value"]
+                print("PASS real two-tab stale edit rejection and preservation",flush=True)
+                print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+            finally:
+                if m:
+                    try:m.call("WebDriver:DeleteSession")
+                    except Exception:pass
+                    m.close()
+                proc.terminate()
+                try:proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait()
+                proxy.shutdown();proxy.server_close()
+                server.shutdown();server.server_close()
+if __name__=="__main__": main()

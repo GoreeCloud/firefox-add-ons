@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 (function (root) {
   "use strict";
-  const MAX = 500, LIMIT = 20000;
+  const MAX = 500, LIMIT = 20000, LEGACY = "gcce.settings.v1";
   const starters = [
     ["Explain clearly", "Learning", "Explain {{topic}} in plain language. Give an example, then check my understanding."],
     ["Improve writing", "Writing", "Improve the clarity and flow of this text without changing its meaning:\n{{text}}"],
@@ -23,10 +23,28 @@
     const q=query.toLowerCase().trim();
     return items.filter(p=>(!favorites||p.favorite)&&(!tag||p.tags.includes(tag))&&(!q||[p.title,p.body,...p.tags].join(" ").toLowerCase().includes(q)));
   }
+  function legacySnippets(settings){
+    if(!settings||!Array.isArray(settings.snippets)||settings.snippets.length>50)throw Error("Invalid legacy prompt library");
+    const prompts=settings.snippets.map((p,i)=>{
+      if(!p||typeof p.name!=="string"||typeof p.body!=="string"||p.name.length>80||p.body.length>8000)throw Error("Invalid legacy prompt");
+      if(p.tags!==undefined&&(!Array.isArray(p.tags)||p.tags.length>8||p.tags.some(t=>typeof t!=="string"||t.length>32)))throw Error("Invalid legacy tags");
+      return normalize({id:"legacy-"+(i+1),title:p.name,body:p.body,tags:p.tags||[],favorite:false});
+    });
+    backup(prompts);
+    return prompts;
+  }
+  function fromStorage(data,key){
+    if(data[key]!==undefined)return library(data[key]);
+    if(data[LEGACY]!==undefined)return legacySnippets(data[LEGACY]);
+    return library(undefined);
+  }
   function parseBackup(text) {
     if (typeof text!=="string"||new TextEncoder().encode(text).length>1024*1024) throw Error("Backup exceeds 1 MiB");
     const v=JSON.parse(text);
-    if(v.format!=="goreecloud-chatgpt-prompts"||v.version!==1||!Array.isArray(v.prompts)||v.prompts.length>MAX) throw Error("Unsupported backup");
+    if(v&&v.formatVersion===1&&v.product==="GoreeCloud ChatGPT Enhancer"&&v.geckoId==="chatgpt-enhancer@goreecloud.com"){
+      return legacySnippets(v.settings);
+    }
+    if(!v||v.format!=="goreecloud-chatgpt-prompts"||v.version!==1||!Array.isArray(v.prompts)||v.prompts.length>MAX) throw Error("Unsupported backup");
     const ids=new Set();
     return v.prompts.map(p=>{const n=normalize(p);if(ids.has(n.id)) n.id=crypto.randomUUID();ids.add(n.id);return n;});
   }
@@ -78,8 +96,8 @@
     let queue=Promise.resolve();
     return op=>{
       const result=queue.then(async()=>{
-        const raw=(await storage.get(key))[key];
-        const next=mutate(raw,op);
+        const data=await storage.get([key,LEGACY]);
+        const next=mutate(fromStorage(data,key),op);
         await storage.set({[key]:next});
         return next;
       });
@@ -87,6 +105,6 @@
       return result;
     };
   }
-  const api={MAX,LIMIT,starters,normalize,variables,fill,filter,parseBackup,backup,library,mutate,writer};
+  const api={MAX,LIMIT,LEGACY,starters,normalize,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);
