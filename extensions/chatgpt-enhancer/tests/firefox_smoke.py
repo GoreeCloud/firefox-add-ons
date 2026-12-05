@@ -164,6 +164,7 @@ def main():
     parser.add_argument("--upgrade",action="store_true",help="Seed historical storage with a synthetic same-ID predecessor")
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
+    parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
     assert args.workdir.is_dir()
@@ -182,6 +183,13 @@ def main():
         mp=port()
         # The loopback proxy rejects every external destination; only the fixture is reachable.
         prefs={"marionette.port":mp,"marionette.enabled":True,"network.trr.mode":5,"network.proxy.type":1,"network.proxy.http":"127.0.0.1","network.proxy.http_port":proxy.server_address[1],"network.proxy.ssl":"127.0.0.1","network.proxy.ssl_port":proxy.server_address[1],"network.proxy.no_proxies_on":"localhost,127.0.0.1","browser.startup.page":0,"browser.shell.checkDefaultBrowser":False,"datareporting.policy.dataSubmissionEnabled":False,"browser.newtabpage.enabled":False}
+        downloads=work/"downloads";downloads.mkdir()
+        if args.backup_qualification:
+            prefs.update({"browser.download.folderList":2,"browser.download.dir":str(downloads),
+                "browser.download.useDownloadDir":True,"browser.download.alwaysOpenPanel":False,
+                "browser.download.start_downloads_in_tmp_dir":False,
+                "browser.helperApps.neverAsk.saveToDisk":"application/json,text/plain,text/markdown",
+                "browser.download.always_ask_before_handling_new_types":False})
         (profile/"user.js").write_text("\n".join("user_pref("+json.dumps(k)+", "+json.dumps(v)+");" for k,v in prefs.items()))
         with (work/"firefox.log").open("wb") as log:
             proc=subprocess.Popen(shlex.split(args.firefox)+["--headless","--no-remote","--profile",str(profile),"--marionette","about:blank"],stdout=log,stderr=log,start_new_session=True)
@@ -191,6 +199,69 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.backup_qualification:
+                    installed=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(root,".launcher"))
+                    def view(name):
+                        m.click(m.shadow_find(root,'nav button[data-view="'+name+'"]'))
+                    def select_file(path):
+                        m.call("WebDriver:ElementSendKeys",id=m.shadow_find(root,'.body input[type=file]'),text=str(path))
+                    def button(n):
+                        return m.shadow_find(root,f".body > button:nth-of-type({n})")
+                    def confirm(accept):
+                        m.click(m.shadow_find(root,"dialog .row button:"+("last-child" if accept else "first-child")))
+                        until(lambda:m.call("WebDriver:GetElementAttribute",id=m.shadow_find(root,"dialog"),name="open")["value"] is None)
+                    def download(name,action):
+                        before=set(downloads.iterdir());action()
+                        def completed():
+                            for path in set(downloads.iterdir())-before:
+                                if path.name.endswith(name) and path.stat().st_size and not list(downloads.glob("*.part")):
+                                    return path
+                        return until(completed)
+                    def count(n):
+                        view("library")
+                        until(lambda:m.call("WebDriver:GetElementText",id=m.shadow_find(root,".body > small"))["value"]==f"{n} prompts")
+                    view("settings")
+                    original=download(".json",lambda:m.click(button(1)))
+                    baseline=json.loads(original.read_text())
+                    assert baseline["format"]=="goreecloud-chatgpt-prompts" and baseline["version"]==1
+                    assert len(baseline["prompts"])==21
+                    print("PASS actual JSON backup downloaded and parsed",flush=True)
+                    incoming=work/"merge.json"
+                    conflict=dict(baseline["prompts"][0]);conflict["body"]="Synthetic conflicting body"
+                    fresh=dict(conflict,id="fixture-new",title="Synthetic recovery prompt",folder="Fixture/Recovery",pinned=True,favorite=True)
+                    incoming.write_text(json.dumps(dict(baseline,prompts=[baseline["prompts"][1],conflict,fresh])))
+                    select_file(incoming);m.click(button(2));confirm(False);count(21)
+                    view("settings");select_file(incoming);m.click(button(2));confirm(True);count(23)
+                    view("settings");merged_path=download(".json",lambda:m.click(button(1)))
+                    merged=json.loads(merged_path.read_text())["prompts"]
+                    assert all(p in merged for p in baseline["prompts"])
+                    assert fresh in merged and len({p["id"] for p in merged})==23
+                    assert any(p["body"]=="Synthetic conflicting body" and p["id"]!=conflict["id"] for p in merged)
+                    print("PASS merge cancel/confirm, deduplication and conflicting ID preservation",flush=True)
+                    bad=work/"invalid.json";bad.write_text('{"invalid":true}')
+                    select_file(bad);m.click(button(3))
+                    until(lambda:"Unsupported backup" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".status"))["value"])
+                    count(23)
+                    view("settings");select_file(original);m.click(button(3));confirm(False);count(23)
+                    view("settings");select_file(original);m.click(button(3));confirm(True);count(21)
+                    m.call("WebDriver:Refresh")
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(root,".launcher"));count(21);view("settings")
+                    restored=download(".json",lambda:m.click(button(1)))
+                    assert json.loads(restored.read_text())==baseline
+                    print("PASS invalid file rejected; canceled replace preserves data; actual backup restored after reload",flush=True)
+                    view("chat")
+                    txt=download(".txt",lambda:m.click(m.shadow_find(root,".body .stack:first-child button:nth-child(2)")))
+                    md=download(".md",lambda:m.click(m.shadow_find(root,".body .stack:first-child button:nth-child(3)")))
+                    assert "Fixture question" in txt.read_text() and "Fixture answer" in txt.read_text()
+                    assert "# Loaded conversation" in md.read_text() and "Fixture question" in md.read_text() and "Fixture answer" in md.read_text()
+                    print("PASS actual text and Markdown conversation downloads",flush=True)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.launcher_predecessor:
                     prev=work/"previous.xpi";prev.write_bytes(args.launcher_predecessor.read_bytes())
                     result=m.call("Addon:Install",path=str(prev),temporary=True)
