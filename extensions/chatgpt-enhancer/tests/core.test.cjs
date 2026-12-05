@@ -37,7 +37,7 @@ test("legacy snippets retain content, preserve empty library and never import dr
  const input={[C.LEGACY]:legacy,"gcce.drafts.v1":{"secret":"not imported"}};
  const original=structuredClone(input);
  const result=C.fromStorage(input,"new");
- assert.deepEqual(result,[{id:"legacy-1",title:"Original",body:"Keep this exactly",tags:["Private"],favorite:false}]);
+ assert.deepEqual(result,[{id:"legacy-1",title:"Original",body:"Keep this exactly",tags:["Private"],favorite:false,pinned:false}]);
  assert.deepEqual(input,original);
  assert.deepEqual(C.fromStorage({...input,new:[]},"new"),[]);
  assert.deepEqual(C.fromStorage({[C.LEGACY]:{snippets:[]}},"new"),[]);
@@ -56,4 +56,27 @@ test("first mutation retains legacy prompts and never overwrites legacy keys",as
  assert.equal(data.new[1].body,"Legacy body");
  assert.deepEqual(data[C.LEGACY],original[C.LEGACY]);
  assert.deepEqual(data["gcce.drafts.v1"],original["gcce.drafts.v1"]);
+});
+
+test("pin prioritizes filtered results and older backups default to unpinned",()=>{
+ const p=C.starters[4];const next=C.mutate(C.starters,{kind:"pin",id:p.id,pinned:true});
+ assert.equal(C.filter(next,"","",false)[0].id,p.id);
+ assert.equal(C.parseBackup(C.backup(next)).find(x=>x.id===p.id).pinned,true);
+ assert.equal(C.normalize({title:"old",body:"old",id:"old"}).pinned,false);
+ assert.equal(C.mutate(next,{kind:"pin",id:p.id,pinned:false}).find(x=>x.id===p.id).pinned,false);
+});
+test("duplicate preserves content but creates independent unpinned ID",()=>{
+ const p={...C.starters[0],favorite:true,pinned:true};
+ const next=C.mutate([p],{kind:"duplicate",expected:p});
+ assert.notEqual(next[0].id,p.id);assert.equal(next[0].body,p.body);
+ assert.equal(next[0].favorite,false);assert.equal(next[0].pinned,false);
+ assert.deepEqual(next[1],p);
+ assert.throws(()=>C.mutate([{...p,title:"Updated"}],{kind:"duplicate",expected:p}),/another tab/);
+});
+test("merge preserves existing items, skips identical IDs, remaps conflicting IDs",()=>{
+ const p=C.starters[0], conflicting={...p,body:"Different body"};
+ const next=C.mutate([p],{kind:"merge",prompts:[conflicting,C.starters[1]]});
+ assert.equal(next.length,3);assert.deepEqual(next[2],p);
+ assert.notEqual(next[0].id,p.id);assert.equal(next[0].body,"Different body");
+ assert.equal(C.mutate([p],{kind:"merge",prompts:[p]}).length,1);
 });

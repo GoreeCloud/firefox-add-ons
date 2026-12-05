@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from zipfile import ZipFile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ADDON = "chatgpt-enhancer@goreecloud.com"
@@ -123,6 +124,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
     parser.add_argument("--workdir",type=Path,required=True,help="Existing private directory accessible to Firefox")
+    parser.add_argument("--upgrade",action="store_true",help="Seed historical storage with a synthetic same-ID predecessor")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
     assert args.workdir.is_dir()
@@ -149,6 +151,29 @@ def main():
                 m=Marionette(mp,proc)
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Firefox session",flush=True)
+                url="https://chatgpt.com/"
+                if args.upgrade:
+                    legacy=work/"synthetic-legacy.xpi"
+                    manifest={"manifest_version":3,"name":"Synthetic historical schema fixture","version":"0.1.3","permissions":["storage"],"browser_specific_settings":{"gecko":{"id":ADDON}},"content_scripts":[{"matches":["https://chatgpt.com/*"],"js":["seed.js"]}]}
+                    seed="""(async()=>{const k="gcce.settings.v1",d="gcce.drafts.v1";
+                    const old=await browser.storage.local.get([k,d]);
+                    if(old[k]===undefined)await browser.storage.local.set({[k]:{snippets:[{id:"historic",name:"Explain legacy",body:"Explain historical synthetic content",tags:["Legacy"]}],draftRecovery:true},[d]:{fixture:"retain synthetic draft"}});
+                    const state=await browser.storage.local.get([k,d]);
+                    if(state[k]?.snippets?.[0]?.body==="Explain historical synthetic content"&&state[d]?.fixture==="retain synthetic draft")document.documentElement.setAttribute("data-legacy-seeded","yes");
+                    })();"""
+                    with ZipFile(legacy,"w") as archive:
+                        archive.writestr("manifest.json",json.dumps(manifest))
+                        archive.writestr("seed.js",seed)
+                    verifier=work/"synthetic-legacy-readonly.xpi"
+                    readonly=seed[seed.index("const state="):]
+                    with ZipFile(verifier,"w") as archive:
+                        archive.writestr("manifest.json",json.dumps(manifest))
+                        archive.writestr("seed.js",'(async()=>{const k="gcce.settings.v1",d="gcce.drafts.v1";'+readonly)
+                    installed=m.call("Addon:Install",path=str(legacy),temporary=True)
+                    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    until(lambda:m.js("return document.documentElement.dataset.legacySeeded==='yes'"))
+                    print("PASS synthetic same-ID predecessor seeds historical storage",flush=True)
                 result=m.call("Addon:Install",path=str(xpi),temporary=True)
                 assert result.get("value")==ADDON or result.get("id")==ADDON, result
                 print("PASS exact candidate temporary install",flush=True)
@@ -160,7 +185,10 @@ def main():
                 m.click(m.shadow_find(root,".launcher"))
                 assert m.shadow_find(root,".panel")
                 print("PASS launcher opens panel",flush=True)
-                # Select first starter, open preview and insert without submitting.
+                if args.upgrade:
+                    assert "Explain legacy" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
+                    print("PASS actual temporary upgrade reads historical snippet",flush=True)
+                # Select first starter or legacy prompt, open preview and insert without submitting.
                 m.click(m.shadow_find(root,".item .row:last-child button"))
                 m.click(m.shadow_find(root,".body button.primary"))
                 assert "Explain" in m.js("return document.querySelector('#prompt-textarea').value")
@@ -208,6 +236,31 @@ def main():
                 m.click(m.shadow_find(other,".launcher"))
                 assert "First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(other,".item strong"))["value"]
                 print("PASS real two-tab stale edit rejection and preservation",flush=True)
+                if args.upgrade:
+                    # Return to the read-only synthetic predecessor: never recreate missing keys.
+                    result=m.call("Addon:Install",path=str(verifier),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    until(lambda:m.js("return document.documentElement.dataset.legacySeeded==='yes'"))
+                    print("PASS historical settings and draft survive temporary downgrade",flush=True)
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(r,".launcher"))
+                    assert "First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(r,".item strong"))["value"]
+                    print("PASS upgraded library survives downgrade and re-upgrade",flush=True)
+                active= r if args.upgrade else other
+                m.click(m.shadow_find(active,".item .row:last-child button:nth-child(4)"))
+                until(lambda:"Pinned · First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item strong"))["value"])
+                m.click(m.shadow_find(active,".item .row:last-child button:nth-child(5)"))
+                until(lambda:"First tab change (copy)" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item:nth-child(2) strong"))["value"])
+                m.call("WebDriver:Refresh")
+                active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.shadow_find(active,".launcher"))
+                assert "Pinned · First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item strong"))["value"]
+                assert "First tab change (copy)" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item:nth-child(2) strong"))["value"]
+                print("PASS pin and duplicate persist across reload",flush=True)
                 print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
             finally:
                 if m:

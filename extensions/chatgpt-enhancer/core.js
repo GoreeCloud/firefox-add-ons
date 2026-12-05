@@ -9,19 +9,19 @@
     ["Project plan", "Planning", "Create an actionable plan for {{goal}}. Include dependencies, milestones, risks, and acceptance criteria."],
     ["Research brief", "Research", "Research {{topic}}. Distinguish verified facts, assumptions, and unknowns. Cite reliable sources when available."],
     ["Summarize", "Productivity", "Summarize {{text}} into key points, decisions, and next actions."]
-  ].map(([title, tags, body], i) => ({id:"starter-"+i,title,tags:[tags],body,favorite:false}));
+  ].map(([title, tags, body], i) => ({id:"starter-"+i,title,tags:[tags],body,favorite:false,pinned:false}));
   function normalize(p) {
     if (!p || typeof p !== "object" || typeof p.title !== "string" || typeof p.body !== "string") throw Error("Invalid prompt");
     const title=p.title.trim(), body=p.body;
     if (!title || title.length>120 || !body.trim() || body.length>LIMIT) throw Error("Title or prompt length is invalid");
     const tags=Array.isArray(p.tags)?[...new Set(p.tags.filter(t=>typeof t==="string").map(t=>t.trim().slice(0,40)).filter(Boolean))].slice(0,12):[];
-    return {id:typeof p.id==="string"&&/^[\w-]{1,80}$/.test(p.id)?p.id:crypto.randomUUID(),title,body,tags,favorite:p.favorite===true};
+    return {id:typeof p.id==="string"&&/^[\w-]{1,80}$/.test(p.id)?p.id:crypto.randomUUID(),title,body,tags,favorite:p.favorite===true,pinned:p.pinned===true};
   }
   function variables(body) {return [...new Set(Array.from(body.matchAll(/\{\{([A-Za-z][\w -]{0,39})\}\}/g),m=>m[1]))];}
   function fill(body, values) {return body.replace(/\{\{([A-Za-z][\w -]{0,39})\}\}/g,(all,k)=>Object.hasOwn(values,k)?String(values[k]):all);}
   function filter(items, query, tag, favorites) {
     const q=query.toLowerCase().trim();
-    return items.filter(p=>(!favorites||p.favorite)&&(!tag||p.tags.includes(tag))&&(!q||[p.title,p.body,...p.tags].join(" ").toLowerCase().includes(q)));
+    return items.filter(p=>(!favorites||p.favorite)&&(!tag||p.tags.includes(tag))&&(!q||[p.title,p.body,...p.tags].join(" ").toLowerCase().includes(q))).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
   }
   function legacySnippets(settings){
     if(!settings||!Array.isArray(settings.snippets)||settings.snippets.length>50)throw Error("Invalid legacy prompt library");
@@ -84,6 +84,27 @@
     }else if(op.kind==="favorite"){
       if(!items.some(x=>x.id===op.id))throw Error("Prompt no longer exists");
       next=items.map(x=>x.id===op.id?{...x,favorite:!x.favorite}:x);
+    }else if(op.kind==="pin"){
+      if(!items.some(x=>x.id===op.id)||typeof op.pinned!=="boolean")throw Error("Invalid pin operation");
+      next=items.map(x=>x.id===op.id?{...x,pinned:op.pinned}:x);
+    }else if(op.kind==="duplicate"){
+      const expected=normalize(op.expected);
+      const current=items.find(x=>x.id===expected.id);
+      if(!current||JSON.stringify(current)!==JSON.stringify(expected))throw Error("Prompt changed in another tab; reopen it before retrying");
+      const copy=normalize({...current,id:crypto.randomUUID(),title:current.title.slice(0,113)+" (copy)",favorite:false,pinned:false});
+      next=[copy,...items];
+    }else if(op.kind==="merge"){
+      const incoming=library(op.prompts);
+      const used=new Set(items.map(x=>x.id));
+      const additional=[];
+      for(const p of incoming){
+        const existing=items.find(x=>x.id===p.id);
+        if(existing&&JSON.stringify(existing)===JSON.stringify(p))continue;
+        let id=p.id;
+        while(used.has(id))id=crypto.randomUUID();
+        used.add(id);additional.push({...p,id});
+      }
+      next=[...additional,...items];
     }else if(op.kind==="replace"){
       if(JSON.stringify(items)!==JSON.stringify(library(op.expected)))throw Error("Library changed in another tab; review before replacing");
       next=library(op.prompts);
