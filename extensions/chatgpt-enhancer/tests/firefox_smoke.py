@@ -29,6 +29,12 @@ class Fixture(BaseHTTPRequestHandler):
         <form><textarea id=prompt-textarea aria-label=Prompt></textarea>
         <button>Send</button></form></main>
         <script>window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
+        if self.path=="/outline":
+            body=b"""<!doctype html><title>Outline fixture</title><div role=main>
+            <div data-message-author-role=assistant>Visible assistant response<div data-message-author-role=assistant>Nested duplicate</div></div>
+            <div data-message-author-role=user hidden>Hidden message</div>
+            <form><textarea id=prompt-textarea>Existing draft</textarea><button>Send</button></form></div>
+            <script>window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
         if self.path=="/stale":
             body+=b"""<style>#gc-enhancer-host{pointer-events:none!important;transform:scale(.5)!important}</style>
             <button id=fixture-control type=button>Page control</button>
@@ -309,7 +315,7 @@ def main():
                     assert "Explain legacy" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
                     print("PASS actual temporary upgrade reads historical snippet",flush=True)
                 # Select first starter or legacy prompt, open preview and insert without submitting.
-                m.click(m.shadow_find(root,".item .row:last-child button"))
+                m.click(m.shadow_find(root,".item [data-action=use]"))
                 m.click(m.shadow_find(root,".body button.primary"))
                 assert ("Explain" if args.upgrade else "Continue with advanced autonomy") in m.js("return document.querySelector('#prompt-textarea').value")
                 assert m.js("return window.sent") == 0
@@ -332,7 +338,8 @@ def main():
                 assert "Fixture saved prompt" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
                 print("PASS storage survives page reload",flush=True)
                 # Open the same saved prompt for editing in two independent tabs.
-                m.click(m.shadow_find(root,".item .row:last-child button:nth-child(2)"))
+                m.click(m.shadow_find(root,".item [data-action=more]"))
+                m.click(m.shadow_find(root,".item [data-action=edit]"))
                 first=m.call("WebDriver:GetWindowHandle")["value"]
                 second=m.call("WebDriver:NewWindow",type="tab")
                 second=second.get("value",second)["handle"]
@@ -340,7 +347,8 @@ def main():
                 m.call("WebDriver:Navigate",url=url)
                 other=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
                 m.click(m.shadow_find(other,".launcher"))
-                m.click(m.shadow_find(other,".item .row:last-child button:nth-child(2)"))
+                m.click(m.shadow_find(other,".item [data-action=more]"))
+                m.click(m.shadow_find(other,".item [data-action=edit]"))
                 m.call("WebDriver:SwitchToWindow",handle=first)
                 field=m.shadow_find(root,".body label input")
                 m.call("WebDriver:ElementClear",id=field)
@@ -373,9 +381,10 @@ def main():
                     assert "First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(r,".item strong"))["value"]
                     print("PASS upgraded library survives downgrade and re-upgrade",flush=True)
                 active= r if args.upgrade else other
-                m.click(m.shadow_find(active,".item .row:last-child button:nth-child(4)"))
+                m.click(m.shadow_find(active,".item [data-action=more]"))
+                m.click(m.shadow_find(active,".item [data-action=pin]"))
                 until(lambda:"Pinned · First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item strong"))["value"])
-                m.click(m.shadow_find(active,".item .row:last-child button:nth-child(5)"))
+                m.click(m.shadow_find(active,".item [data-action=duplicate]"))
                 until(lambda:"First tab change (copy)" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item:nth-child(2) strong"))["value"])
                 m.call("WebDriver:Refresh")
                 active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
@@ -392,6 +401,45 @@ def main():
                 assert m.call("WebDriver:GetElementText",id=m.shadow_find(active,".body > small"))["value"]=="2 prompts"
                 assert "Work/Reviews" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item small"))["value"]
                 print("PASS nested folder filter and persisted duplicate folder",flush=True)
+                # A collapsed library shows only the primary row; secondary actions expand.
+                try:
+                    m.shadow_find(active,".item [data-action=delete]")
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("Secondary actions visible before disclosure")
+                m.click(m.shadow_find(active,".item:nth-child(2) [data-action=more]"))
+                m.click(m.shadow_find(active,".item:nth-child(2) [data-action=delete]"))
+                assert m.shadow_find(active,"dialog[open]")
+                m.click(m.shadow_find(active,"dialog .row button:first-child"))
+                until(lambda:m.call("WebDriver:GetElementAttribute",id=m.shadow_find(active,"dialog"),name="open")["value"] is None)
+                assert m.call("WebDriver:GetElementText",id=m.shadow_find(active,".body > small"))["value"]=="2 prompts"
+                m.click(m.shadow_find(active,".item:nth-child(2) [data-action=delete]"))
+                m.click(m.shadow_find(active,"dialog .row button:last-child"))
+                until(lambda:m.call("WebDriver:GetElementText",id=m.shadow_find(active,".body > small"))["value"]=="1 prompts")
+                print("PASS compact disclosure and integrated cancel/confirm deletion",flush=True)
+                m.call("WebDriver:Navigate",url=url+"outline")
+                active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.shadow_find(active,".launcher"))
+                m.click(m.shadow_find(active,'nav button[data-view="chat"]'))
+                result=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=active,using="css selector",value=".body .stack:last-child button")
+                if isinstance(result,dict):result=result["value"]
+                assert len(result)==1,result
+                assert "Visible assistant response" in m.call("WebDriver:GetElementText",id=result[0][ELEMENT])["value"]
+                print("PASS role-main assistant-only outline excludes hidden and nested duplicates",flush=True)
+                m.click(m.shadow_find(active,'nav button[data-view="library"]'))
+                m.click(m.shadow_find(active,".item [data-action=use]"))
+                m.click(m.shadow_find(active,".body button.primary"))
+                assert m.shadow_find(active,"dialog[open]")
+                m.click(m.shadow_find(active,"dialog .row button:first-child"))
+                until(lambda:m.call("WebDriver:GetElementAttribute",id=m.shadow_find(active,"dialog"),name="open")["value"] is None)
+                assert m.js("return document.querySelector('#prompt-textarea').value")=="Existing draft"
+                m.click(m.shadow_find(active,".body button.primary"))
+                m.click(m.shadow_find(active,"dialog .row button:last-child"))
+                until(lambda:m.js("return document.querySelector('#prompt-textarea').value.startsWith('Existing draft\\n\\nSynthetic content only')"))
+                assert m.js("return window.sent")==0
+                print("PASS draft append confirmation preserves existing text and never sends",flush=True)
+
                 print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
             finally:
                 if m:

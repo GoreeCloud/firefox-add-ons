@@ -12,7 +12,7 @@ try{
  prompts=C.library(init.prompts);
 }catch(e){startupWarning=e.message||"Starter upgrade failed";}
 let prefs=C.preferences(data[PREF]), view="library", selected=null, using=false, priorFocus=null;
-let libraryQuery="", libraryTag="", libraryFavorites=false, libraryFolder="all";
+let libraryQuery="", libraryTag="", libraryFavorites=false, libraryFolder="all", expandedPrompt=null;
 
 const host=document.createElement("div");host.id="gc-enhancer-host";
 // Isolate the stacking context from host-page utility rules; only controls receive input.
@@ -22,9 +22,9 @@ for(const [key,value] of Object.entries({position:"fixed",inset:"0",zIndex:"2147
 const shadow=host.attachShadow({mode:"closed"});
 const css=document.createElement("style");
 css.textContent=[
-":host{all:initial;color-scheme:light dark;font:14px system-ui,sans-serif;--bg:#fff;--fg:#1d2633;--muted:#58677b;--line:#d7dfe8;--soft:#f1f5f9;--accent:#245bc4;--on:#fff;}",
-"@media(prefers-color-scheme:dark){:host{--bg:#18212c;--fg:#f2f5fa;--muted:#b4c1d2;--line:#3a485b;--soft:#253142;--accent:#a9c5ff;--on:#132342;}}",
-"*{box-sizing:border-box}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--soft);border-radius:9px;padding:8px 11px;min-height:34px}button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}",
+":host{all:initial;color-scheme:light dark;font:14px system-ui,sans-serif;--bg:#FFFFFF;--fg:#202020;--muted:#525252;--line:#D2D2D2;--soft:#EEEEEE;--accent:#303030;--on:#FFFFFF;--focus:#404040;--negative:#B3261E;}",
+"@media(prefers-color-scheme:dark){:host{--bg:#1C1C1C;--fg:#F4F4F4;--muted:#D5D5D5;--line:#595959;--soft:#292929;--accent:#E0E0E0;--on:#202020;--focus:#D0D0D0;--negative:#FFB4AB;}}",
+"*{box-sizing:border-box}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--soft);border-radius:9px;padding:8px 11px;min-height:34px}button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}",
 // Launcher subset from GoreeCloud/gc-ui 0e11c62, MIT: control-lg, radius-full, icon-lg, motion-fast, ease and shadow-2.
 ".launcher{position:absolute;z-index:1;right:16px;bottom:82px;width:52px;height:52px;min-height:52px;display:grid;place-items:center;padding:0;border-radius:9999px;border:1px solid var(--gc-launch-line);background:var(--gc-launch-surface);color:var(--gc-launch-text);box-shadow:0 10px 32px rgba(0,0,0,.13);pointer-events:auto;transition:transform 120ms cubic-bezier(.2,.8,.2,1),background 120ms cubic-bezier(.2,.8,.2,1)}.launcher svg{width:24px;height:24px;pointer-events:none}.launcher:hover{background:var(--gc-launch-hover);transform:translateY(-2px);border-color:var(--gc-launch-line)}.launcher:active{transform:scale(.96)}.launcher:focus-visible{outline:2px solid var(--gc-launch-focus);outline-offset:3px}",
 ":host{--gc-launch-surface:#FFFFFF;--gc-launch-text:#202020;--gc-launch-line:#D2D2D2;--gc-launch-hover:#EEEEEE;--gc-launch-focus:#404040}@media(prefers-color-scheme:dark){:host{--gc-launch-surface:#1C1C1C;--gc-launch-text:#F4F4F4;--gc-launch-line:#595959;--gc-launch-hover:#292929;--gc-launch-focus:#D0D0D0}}@media(prefers-reduced-motion:reduce){.launcher{transition:none}.launcher:hover,.launcher:active{transform:none}}@media(forced-colors:active){.launcher{box-shadow:none}}",
@@ -32,6 +32,9 @@ css.textContent=[
 "header,nav,.toolbar,.row{display:flex;align-items:center;gap:8px}header{padding:15px 16px 10px;justify-content:space-between}h2{font-size:17px;margin:0}small,.sub{color:var(--muted);font-size:12px}nav{padding:0 16px 12px;border-bottom:1px solid var(--line)}nav button{flex:1}nav [aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:650}",
 ".body{padding:14px 16px;overflow:auto;flex:1;min-height:0}input:not([type=checkbox]),textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:38px}textarea{resize:vertical;min-height:110px}label{display:block;font-weight:600;margin:10px 0 5px}.toolbar{margin:9px 0;flex-wrap:wrap}.toolbar select{flex:1;width:auto}.stack{display:grid;gap:9px}.item{padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}.item strong{font-size:14px}.item p{color:var(--muted);margin:7px 0;white-space:pre-wrap;max-height:65px;overflow:hidden;font-size:12px}.item .row{flex-wrap:wrap}.status{padding:9px 16px;border-top:1px solid var(--line);font-size:12px;min-height:36px;color:var(--muted)}.grow{flex:1}.tag{display:inline-block;margin:0 5px 4px 0;padding:2px 6px;border-radius:6px;background:var(--soft);font-size:11px}.section{margin:10px 0 20px}.section h3{font-size:14px;margin:0 0 8px}.full{width:100%;text-align:left}.empty{color:var(--muted);padding:20px 0;text-align:center}",
 "@media(forced-colors:active){button,.panel,.item,input,textarea{border:1px solid ButtonText}.primary{forced-color-adjust:auto}}"
+ ,
+"/* Neutral gc-ui tokens and glyphs: 0e11c62 (MIT). */ nav{gap:0;padding:0 16px;border-bottom:1px solid var(--line)}nav button{background:transparent;border:0;border-radius:0;border-bottom:2px solid transparent;min-height:44px}nav [aria-pressed=true]{border:0;border-bottom:2px solid var(--accent);color:var(--fg)}.body{padding:12px 16px}.library-list{display:block;margin-top:6px;border-top:1px solid var(--line)}.library-list .item{padding:8px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;display:block}.prompt-main{display:flex;align-items:center;gap:4px}.prompt-select{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;background:transparent;border:0;text-align:left;padding:4px 6px;border-radius:12px}.prompt-select:hover,.icon-button:hover{background:var(--soft)}.prompt-label{min-width:0;flex:1;display:grid;gap:3px}.prompt-label strong,.prompt-label small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}.prompt-label small{font-weight:400}.icon-button{width:44px;min-width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;border:0;border-radius:12px}.icon-button svg,.prompt-select svg{width:20px;height:20px;flex-shrink:0}.icon-button[aria-pressed=true] svg{fill:currentColor}.prompt-actions{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0 8px 6px}.prompt-actions button{min-height:44px;background:transparent;border:0;text-align:left}.prompt-actions button:hover{background:var(--soft)}.prompt-actions [data-action=delete]{color:var(--negative)}.prompt-detail{padding:4px 6px 0}.prompt-detail p{max-height:none;margin:0 0 4px;font-size:13px}.toolbar{gap:8px}.toolbar select{min-width:0}.panel button:focus-visible{outline-color:var(--focus)}",
+"dialog{color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:20px;width:min(340px,calc(100vw - 32px));max-height:calc(100vh - 32px);box-shadow:0 20px 56px rgba(0,0,0,.2);pointer-events:auto}dialog::backdrop{background:rgba(0,0,0,.52)}dialog h3{margin:0 0 8px;font-size:17px}dialog p{margin:0 0 20px;line-height:1.5;overflow-wrap:anywhere}dialog .row{justify-content:flex-end}dialog button{min-height:44px}dialog .danger{color:var(--negative);border-color:var(--negative)}@media(forced-colors:active){.icon-button,.prompt-select,dialog{border:1px solid ButtonText}}"
 ].join("\n");
 shadow.append(css);
 const el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e;};
@@ -51,6 +54,25 @@ const tabs=[["library","Prompts"],["chat","Chat tools"],["settings","Settings"]]
 for(const [key,title] of tabs){const b=btn(title,()=>{view=key;selected=null;using=false;render();});b.dataset.view=key;nav.append(b);}
 panel.append(nav,body,feedback);
 function status(msg){feedback.textContent=msg;}
+const dialog=el("dialog");dialog.setAttribute("aria-labelledby","gc-dialog-title");dialog.setAttribute("aria-describedby","gc-dialog-text");shadow.append(dialog);
+let resolveDialog=null, dialogFocus=null;
+function confirmAction(title,text,action,danger=false){
+ if(dialog.open)return Promise.resolve(false);
+ dialogFocus=shadow.activeElement;
+ const h=el("h3",title);h.id="gc-dialog-title";const detail=el("p",text);detail.id="gc-dialog-text";
+ const row=el("div",null,"row");const cancel=btn("Cancel",()=>dialog.close("cancel"));cancel.setAttribute("autofocus","");
+ const accept=btn(action,()=>dialog.close("accept"),danger?"danger":"primary");row.append(cancel,accept);dialog.replaceChildren(h,detail,row);
+ return new Promise(resolve=>{resolveDialog=resolve;try{dialog.showModal();cancel.focus();}catch{resolveDialog=null;resolve(false);status("Confirmation unavailable");}});
+}
+dialog.addEventListener("cancel",e=>{e.preventDefault();e.stopPropagation();dialog.close("cancel");});
+dialog.addEventListener("close",()=>{const resolve=resolveDialog;resolveDialog=null;if(dialogFocus?.isConnected)dialogFocus.focus();resolve?.(dialog.returnValue==="accept");});
+function iconButton(label,paths,fn,pressed){
+ const b=btn(null,fn,"icon-button");b.setAttribute("aria-label",label);b.title=label;
+ if(pressed!==undefined)b.setAttribute("aria-pressed",String(pressed));
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");for(const [k,v] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"}))svg.setAttribute(k,v);
+ for(const d of paths){const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",d);svg.append(path);}b.append(svg);return b;
+}
+
 function openPanel(){
  if(!panel.hidden)return;
  priorFocus=document.activeElement;
@@ -59,19 +81,19 @@ function openPanel(){
  header.querySelector("button").focus();
 }
 function closePanel(restore=true){
- if(panel.hidden)return;
+ if(panel.hidden||dialog.open)return;
  panel.hidden=true;launch.hidden=false;launch.setAttribute("aria-expanded","false");
  if(restore){if(priorFocus?.isConnected&&priorFocus!==host)priorFocus.focus();else launch.focus();}
 }
 function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
-shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden){e.stopPropagation();toggle();}});
+shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){e.stopPropagation();toggle();}});
 browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}});
 async function persist(op){
  const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op});
  if(!result?.ok)throw Error(result?.error||"Library write failed");
  prompts=C.library(result.prompts);
 }
-browser.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if(changes[KEY]){prompts=changes[KEY].newValue===undefined?C.fromStorage({[C.LEGACY]:data[C.LEGACY]},KEY):C.library(changes[KEY].newValue);if(!panel.hidden&&view==="library"&&!selected&&!using)render();}if(changes[PREF]){prefs=C.preferences(changes[PREF].newValue);applyPrefs();}});
+browser.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if(changes[KEY]){prompts=changes[KEY].newValue===undefined?C.fromStorage({[C.LEGACY]:data[C.LEGACY]},KEY):C.library(changes[KEY].newValue);if(!panel.hidden&&view==="library"&&!selected&&!using&&!dialog.open)render();}if(changes[PREF]){prefs=C.preferences(changes[PREF].newValue);applyPrefs();}});
 function applyPrefs(){document.documentElement.classList.toggle("gc-wide",prefs.wide);document.documentElement.classList.toggle("gc-wrap",prefs.wrap);}
 applyPrefs();
 function field(label,value="",multi=false){const l=el("label",label),i=el(multi?"textarea":"input");i.value=value;l.append(i);return [l,i];}
@@ -85,24 +107,51 @@ function library(){
  const folder=el("select");folder.setAttribute("aria-label","Filter by folder");
  for(const [value,label] of [["all","All folders"],["root","Unfiled"],...C.folders(prompts).map(path=>["path:"+path,"  ".repeat(path.split("/").length-1)+path.split("/").at(-1)])]){const o=el("option",label);o.value=value;folder.append(o);}
  folder.value=libraryFolder;if(folder.selectedIndex<0)folder.value="all";
- const count=el("small"), list=el("div",null,"stack");body.append(search,folder,tools,count,list);
- const draw=()=>{libraryQuery=search.value;libraryTag=tags.value;libraryFavorites=fav.checked;libraryFolder=folder.value;list.replaceChildren();const items=C.filter(prompts,search.value,tags.value,fav.checked,folder.value==="all"?null:folder.value==="root"?"":folder.value.slice(5));count.textContent=items.length+" prompts";if(!items.length)list.append(el("p","No matching prompts","empty"));for(const p of items){const card=el("article",null,"item");const top=el("div",null,"row");top.append(el("strong",p.title,"grow"),btn(p.favorite?"★":"☆",async()=>{await persist({kind:"favorite",id:p.id});draw();}));top.lastChild.setAttribute("aria-label",p.favorite?"Remove favorite":"Add favorite");if(p.pinned)top.firstChild.textContent="Pinned · "+p.title;card.append(top);if(p.folder)card.append(el("small",p.folder));for(const t of p.tags)card.append(el("span",t,"tag"));card.append(el("p",p.body));const actions=el("div",null,"row");actions.append(btn("Use prompt",()=>use(p),"primary"),btn("Edit",()=>{selected={...p};render();}),btn("Delete",async()=>{if(confirm("Delete this saved prompt?")){await persist({kind:"delete",expected:p});draw();status("Prompt deleted");}}),btn(p.pinned?"Unpin":"Pin",async()=>{await persist({kind:"pin",id:p.id,pinned:!p.pinned});draw();status(p.pinned?"Prompt unpinned":"Prompt pinned");}),btn("Duplicate",async()=>{await persist({kind:"duplicate",expected:p});draw();status("Prompt duplicated");}));card.append(actions);list.append(card);}};
+ const count=el("small"), list=el("div",null,"library-list");body.append(search,folder,tools,count,list);
+ const draw=()=>{
+ libraryQuery=search.value;libraryTag=tags.value;libraryFavorites=fav.checked;libraryFolder=folder.value;list.replaceChildren();
+ const items=C.filter(prompts,search.value,tags.value,fav.checked,folder.value==="all"?null:folder.value==="root"?"":folder.value.slice(5));
+ count.textContent=items.length+" prompts";if(!items.length)list.append(el("p","No matching prompts","empty"));
+ for(const p of items){
+  const item=el("article",null,"item"),top=el("div",null,"prompt-main");
+  const open=btn(null,()=>use(p),"prompt-select");open.dataset.action="use";open.setAttribute("aria-label","Use prompt: "+p.title);
+  const label=el("span",null,"prompt-label");label.append(el("strong",(p.pinned?"Pinned · ":"")+p.title),el("small",p.folder||p.tags.join(" · ")||"Unfiled"));open.append(label);
+  const favorite=iconButton(p.favorite?"Remove favorite":"Add favorite",["m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"],async()=>{await persist({kind:"favorite",id:p.id});draw();},p.favorite);
+  const more=iconButton("More actions: "+p.title,["M5 12h.01M12 12h.01M19 12h.01"],()=>{expandedPrompt=expandedPrompt===p.id?null:p.id;draw();const target=list.querySelector('[data-prompt-id="'+p.id+'"] [data-action="more"]');target?.focus();});
+  more.dataset.action="more";more.setAttribute("aria-expanded",String(expandedPrompt===p.id));item.dataset.promptId=p.id;
+  top.append(open,favorite,more);item.append(top);
+  if(expandedPrompt===p.id){
+   const detail=el("div",null,"prompt-detail");detail.append(el("p",p.body));item.append(detail);
+   const actions=el("div",null,"prompt-actions");
+   const add=(key,label,fn)=>{const button=btn(label,fn);button.dataset.action=key;actions.append(button);};
+   add("edit","Edit",()=>{selected={...p};render();});
+   add("pin",p.pinned?"Unpin":"Pin",async()=>{await persist({kind:"pin",id:p.id,pinned:!p.pinned});draw();status(p.pinned?"Prompt unpinned":"Prompt pinned");});
+   add("duplicate","Duplicate",async()=>{await persist({kind:"duplicate",expected:p});draw();status("Prompt duplicated");});
+   add("delete","Delete",async()=>{if(await confirmAction("Delete prompt?","Remove “"+p.title+"” from this local library. This cannot be undone.","Delete",true)){await persist({kind:"delete",expected:p});expandedPrompt=null;draw();status("Prompt deleted");}});
+   item.append(actions);
+  }
+  list.append(item);
+ }
+};
  search.addEventListener("input",draw);tags.addEventListener("change",draw);fav.addEventListener("change",draw);folder.addEventListener("change",draw);draw();
 }
 function editor(p){body.append(btn("Back to library",()=>{selected=null;render();}));const [a,title]=field("Title",p.title),[b,tags]=field("Tags (comma separated)",p.tags.join(", ")),[c,content]=field("Prompt · use {{variable}} for placeholders",p.body,true);const [f,folder]=field("Folder path (e.g. Development/Reviews)",p.folder||"");folder.maxLength=240;title.maxLength=120;content.maxLength=C.LIMIT;body.append(a,b,c,f,btn("Save prompt",async()=>{const n=C.normalize({...p,title:title.value,tags:tags.value.split(","),body:content.value,folder:folder.value});await persist(p.title?{kind:"edit",expected:p,prompt:n}:{kind:"create",prompt:n});selected=null;render();status("Prompt saved");},"primary"));}
 function use(p){using=true;body.replaceChildren();body.append(btn("Back to library",render),el("h2",p.title));const values=Object.create(null), inputs=[];for(const k of C.variables(p.body)){const [l,i]=field(k,"",true);i.maxLength=C.LIMIT;body.append(l);inputs.push([k,i]);}
  const [label,preview]=field("Preview / edit before inserting",p.body,true);body.append(label);const refresh=()=>{for(const [k,i] of inputs)values[k]=i.value;preview.value=C.fill(p.body,values);};for(const [,i] of inputs)i.addEventListener("input",refresh);if(inputs.length)refresh();
- body.append(btn("Insert into composer",()=>{if(!preview.value.trim())throw Error("Prompt is empty");if(preview.value.length>100000)throw Error("Rendered prompt is too long");insert(preview.value);toggle(false);},"primary"),btn("Copy prompt",()=>copy(preview.value)));
+ body.append(btn("Insert into composer",async()=>{if(!preview.value.trim())throw Error("Prompt is empty");if(preview.value.length>100000)throw Error("Rendered prompt is too long");if(await insert(preview.value))toggle(false);},"primary"),btn("Copy prompt",()=>copy(preview.value)));
 }
 function composer(){return document.querySelector('#prompt-textarea[contenteditable=true], textarea#prompt-textarea, form [contenteditable=true][role=textbox], form textarea');}
-function insert(text){const node=composer();if(!node||node.closest("#gc-enhancer-host"))throw Error("ChatGPT composer not found. Copy the prompt instead.");const old=node.value??node.innerText??"";if(old.trim()&&!confirm("Append this prompt to the existing draft?"))throw Error("Draft unchanged");node.focus();if(node instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set;setter.call(node,old.trim()?old+"\n\n"+text:text);node.dispatchEvent(new Event("input",{bubbles:true}));}else{const r=document.createRange();r.selectNodeContents(node);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);if(!document.execCommand("insertText",false,(old.trim()?"\n\n":"")+text))throw Error("Insertion unavailable. Copy the prompt instead.");}status("Inserted; review before sending.");}
+async function insert(text){const node=composer();if(!node||node.closest("#gc-enhancer-host"))throw Error("ChatGPT composer not found. Copy the prompt instead.");const old=node.value??node.innerText??"";if(old.trim()){if(!await confirmAction("Append to draft?","Your existing draft will be retained. Review the combined prompt before sending.","Append")){status("Draft unchanged");return false;}if(composer()!==node||(node.value??node.innerText??"")!==old)throw Error("Draft changed; review and retry");}node.focus();if(node instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set;setter.call(node,old.trim()?old+"\n\n"+text:text);node.dispatchEvent(new Event("input",{bubbles:true}));}else{const r=document.createRange();r.selectNodeContents(node);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);if(!document.execCommand("insertText",false,(old.trim()?"\n\n":"")+text))throw Error("Insertion unavailable. Copy the prompt instead.");}status("Inserted; review before sending.");return true;}
 async function copy(text){try{await navigator.clipboard.writeText(text);status("Copied");}catch{throw Error("Clipboard unavailable; select text and copy manually.");}}
-function messages(){return [...document.querySelectorAll("main [data-message-author-role]")].filter(n=>["user","assistant"].includes(n.dataset.messageAuthorRole));}
+function messages(){
+ const nodes=[...document.querySelectorAll('main [data-message-author-role], [role="main"] [data-message-author-role], main[data-message-author-role], [role="main"][data-message-author-role]')];
+ return nodes.filter(n=>["user","assistant"].includes(n.dataset.messageAuthorRole)&&n.getClientRects().length&&!n.closest('[hidden],[aria-hidden="true"]')&&!n.parentElement?.closest('[data-message-author-role="'+n.dataset.messageAuthorRole+'"]'));
+}
 function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=el("a");a.href=url;a.download=name;shadow.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function chatTools(){const actions=el("div",null,"stack");actions.append(btn("Copy last loaded response",()=>{const m=messages().filter(n=>n.dataset.messageAuthorRole==="assistant").at(-1);if(!m)throw Error("No loaded assistant response");return copy(m.innerText);}),btn("Download loaded conversation (.txt)",()=>{const m=messages();if(!m.length)throw Error("No loaded messages");download("chatgpt-conversation.txt",m.map(n=>n.dataset.messageAuthorRole.toUpperCase()+"\n"+n.innerText).join("\n\n"),"text/plain");status("Export requested");}),btn("Focus composer",()=>{const c=composer();if(!c)throw Error("Composer unavailable");toggle(false);c.focus();}));
- const s=searchBox("Search loaded conversation"), list=el("div",null,"stack");body.append(actions,el("h3","Conversation outline"),s,list);const draw=()=>{list.replaceChildren();const q=s.value.trim().toLowerCase();const m=messages().filter(n=>q?n.innerText.toLowerCase().includes(q):n.dataset.messageAuthorRole==="user");if(!m.length)list.append(el("p","No matching loaded messages","empty"));for(const n of m){list.append(btn((n.dataset.messageAuthorRole==="user"?"You: ":"Assistant: ")+n.innerText.slice(0,140),()=>{toggle();n.scrollIntoView({block:"center",behavior:"instant"});},"full"));}};s.addEventListener("input",draw);draw();}
+ const s=searchBox("Search loaded conversation"), list=el("div",null,"stack");body.append(actions,el("h3","Conversation outline"),s,list);const draw=()=>{list.replaceChildren();const q=s.value.trim().toLowerCase();const m=messages().filter(n=>!q||n.innerText.toLowerCase().includes(q));if(!m.length)list.append(el("p",q?"No matching loaded messages":"No supported loaded messages found. Try refreshing the conversation.","empty"));for(const n of m){list.append(btn((n.dataset.messageAuthorRole==="user"?"You: ":"Assistant: ")+n.innerText.slice(0,140),()=>{toggle();n.scrollIntoView({block:"center",behavior:"instant"});},"full"));}};s.addEventListener("input",draw);draw();}
 function settings(){body.append(el("h3","Reading preferences"));for(const [key,label] of [["wide","Wide conversation (best effort)"],["wrap","Wrap long code lines"]]){const l=el("label",label+" "),i=el("input");i.type="checkbox";i.checked=!!prefs[key];l.append(i);i.addEventListener("change",async()=>{try{const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op:{kind:"preference",key,value:i.checked}});if(!result?.ok)throw Error(result?.error||"Preference write failed");prefs=C.preferences(result.prefs);applyPrefs();}catch(e){i.checked=!!prefs[key];status("Setting could not be saved");}});body.append(l);}
- body.append(el("h3","Library backup"),btn("Export prompts",()=>{download("goreecloud-prompts.json",C.backup(prompts),"application/json");status("Backup export requested");}));const file=el("input");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Choose current or legacy prompt library backup");body.append(file,btn("Merge backup (keep existing)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());if(confirm("Merge "+next.length+" prompts? Existing prompts are retained; conflicting IDs get new IDs.")){await persist({kind:"merge",prompts:next});status("Library merged");}}),btn("Replace library from backup (current or legacy)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());const expected=prompts.slice();if(confirm("Replace the local library with "+next.length+" prompts?")){await persist({kind:"replace",expected,prompts:next});status("Library imported");}}),el("h3","Privacy & scope"),el("p","Prompts and settings remain in Firefox local extension storage. Chat tools read loaded messages only when opened. Nothing is sent by this extension. Inserting a prompt never submits it. Exported files are not encrypted. Legacy snippets are available when no new library exists; older drafts and preferences are not imported or deleted. Independent extension; not affiliated with OpenAI."));}
+ body.append(el("h3","Library backup"),btn("Export prompts",()=>{download("goreecloud-prompts.json",C.backup(prompts),"application/json");status("Backup export requested");}));const file=el("input");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Choose current or legacy prompt library backup");body.append(file,btn("Merge backup (keep existing)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());if(await confirmAction("Merge backup?","Add "+next.length+" prompts. Existing prompts are retained; conflicting IDs get new IDs.","Merge")){await persist({kind:"merge",prompts:next});status("Library merged");}}),btn("Replace library from backup (current or legacy)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());const expected=prompts.slice();if(await confirmAction("Replace library?","Replace the local library with "+next.length+" prompts. Export your current library first.","Replace",true)){await persist({kind:"replace",expected,prompts:next});status("Library imported");}}),el("h3","Privacy & scope"),el("p","Prompts and settings remain in Firefox local extension storage. Chat tools read loaded messages only when opened. Nothing is sent by this extension. Inserting a prompt never submits it. Exported files are not encrypted. Legacy snippets are available when no new library exists; older drafts and preferences are not imported or deleted. Independent extension; not affiliated with OpenAI."));}
 // Replace stale extension hosts after a new content-script instance initializes.
 for(const old of document.querySelectorAll("#gc-enhancer-host"))old.remove();
 document.documentElement.append(host);
