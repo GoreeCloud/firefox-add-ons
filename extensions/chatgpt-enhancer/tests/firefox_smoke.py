@@ -46,7 +46,7 @@ class Fixture(BaseHTTPRequestHandler):
             <button id=add-turn onclick="let d=document.createElement('div');d.setAttribute('data-turn-key','late');d.innerHTML='<div data-content-search-unit-key=late:0:user>Later question</div>';document.body.append(d)">Add synthetic turn</button>"""
         if self.path=="/project":
             body=b"""<!doctype html><meta charset=utf-8><title>Project editor fixture</title>
-            <style>[role=dialog]{width:420px;max-width:420px;margin:8px auto;border:1px solid;padding:12px}textarea{height:64px;resize:none;width:100%}</style>
+            <style>[role=dialog]{width:420px;max-width:420px;margin:8px auto;border:1px solid;padding:12px}textarea{height:64px;resize:none;width:100%;box-sizing:border-box}</style>
             <main><form><textarea id=prompt-textarea aria-label=Prompt></textarea></form>
             <section role=dialog aria-label="Personalization"><label>Instructions<textarea id=unrelated>Other setting</textarea></label></section>
             <button id=open-project onclick="document.querySelector('#project').hidden=false">Project settings</button>
@@ -218,6 +218,15 @@ def main():
                     bounds=rect(".panel");bounds=bounds.get("value",bounds)
                     assert bounds["width"]<=m.js("return innerWidth") and bounds["x"]>=0
                     print("PASS keyboard launcher activation and narrow panel bounds",flush=True)
+                    favorite=".item:first-child [data-action=favorite]"
+                    key(favorite,"\ue007")
+                    until(lambda:attr(favorite,"aria-pressed")=="true")
+                    assert m.js("return document.activeElement===document.querySelector('#gc-enhancer-host')"),"Focus escaped extension after favorite"
+                    # Send a second Enter to current focus, without targeting/refocusing an element.
+                    m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue007"},{"type":"keyUp","value":"\ue007"}]}])
+                    until(lambda:attr(favorite,"aria-pressed")=="false")
+                    print("PASS favorite toggle retains keyboard focus across library redraw",flush=True)
+
                     key(".item:first-child [data-action=more]","\ue007")
                     until(lambda:attr(".item:first-child [data-action=more]","aria-expanded")=="true")
                     key(".item:first-child [data-action=delete]","\ue007")
