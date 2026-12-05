@@ -94,9 +94,9 @@ test("nested folder paths normalize, group descendants and roundtrip",()=>{
 });
 
 test("reading defaults enable both while preserving explicit opt-outs",()=>{
- assert.deepEqual(C.preferences(undefined),{wide:true,wrap:true});
- assert.deepEqual(C.preferences({wide:false}),{wide:false,wrap:true});
- assert.deepEqual(C.preferences({wide:true,wrap:false}),{wide:true,wrap:false});
+ assert.deepEqual(C.preferences(undefined),{wide:true,wrap:true,projectEditor:true});
+ assert.deepEqual(C.preferences({wide:false}),{wide:false,wrap:true,projectEditor:true});
+ assert.deepEqual(C.preferences({wide:true,wrap:false}),{wide:true,wrap:false,projectEditor:true});
 });
 test("one-time starter migration removes exact retired defaults and preserves modified and custom prompts",()=>{
  const edited={...C.retiredStarters[1],body:"My custom writing prompt"};
@@ -127,7 +127,7 @@ test("concurrent independent preference changes preserve both explicit values",a
  const data={};const storage={async get(){return structuredClone(data)},async set(v){Object.assign(data,structuredClone(v))}};
  const write=C.writer(storage,"key");
  await Promise.all([write({kind:"preference",key:"wide",value:false}),write({kind:"preference",key:"wrap",value:false})]);
- assert.deepEqual(data[C.PREF],{wide:false,wrap:false});assert.equal(data.key,undefined);
+ assert.deepEqual(data[C.PREF],{wide:false,wrap:false,projectEditor:true});assert.equal(data.key,undefined);
  await assert.rejects(write({kind:"preference",key:"other",value:true}));
 });
 test("over-capacity starter migration fails without modifying stored library",async()=>{
@@ -135,4 +135,13 @@ test("over-capacity starter migration fails without modifying stored library",as
  let wrote=false;const write=C.writer({async get(){return data},async set(){wrote=true}},"key");
  await assert.rejects(write({kind:"initialize"}),/limit/);
  assert.equal(wrote,false);assert.equal(data.key.length,500);
+});
+
+test("project editor preference defaults on and honors opt-out",async()=>{
+ assert.equal(C.preferences(undefined).projectEditor,true);
+ assert.equal(C.preferences({projectEditor:false}).projectEditor,false);
+ const data={};const storage={async get(){return structuredClone(data)},async set(v){Object.assign(data,structuredClone(v))}};
+ const write=C.writer(storage,"key");
+ await Promise.all([write({kind:"preference",key:"wide",value:false}),write({kind:"preference",key:"projectEditor",value:false})]);
+ assert.deepEqual(data[C.PREF],{wide:false,wrap:true,projectEditor:false});
 });

@@ -34,7 +34,7 @@
     ["recovery", "Verify backups and recovery", "Infrastructure/Recovery", "Recovery", "Inspect relevant backups, retention and integrity. Perform an isolated restore with least privilege and independently verify restored data and application behavior. Preserve production, report evidence and gaps, and document the recovery procedure."],
   ].map(([id,title,folder,tag,body])=>({id:"gc-"+id,title,folder,tags:[tag],body,favorite:false,pinned:false}));
   const STARTER_REV="gcStarterCatalogV2", PREF="gcPreferencesV1";
-  function preferences(raw){return {wide:typeof raw?.wide==="boolean"?raw.wide:true,wrap:typeof raw?.wrap==="boolean"?raw.wrap:true};}
+  function preferences(raw){return {wide:typeof raw?.wide==="boolean"?raw.wide:true,wrap:typeof raw?.wrap==="boolean"?raw.wrap:true,projectEditor:typeof raw?.projectEditor==="boolean"?raw.projectEditor:true};}
   function folderPath(value){
     if(value===undefined||value==="")return "";
     if(typeof value!=="string"||value.length>240)throw Error("Invalid folder path");
@@ -169,7 +169,7 @@
       const result=queue.then(async()=>{
         const data=await storage.get([key,LEGACY,STARTER_REV,PREF]);
         if(op?.kind==="preference"){
-          if(!["wide","wrap"].includes(op.key)||typeof op.value!=="boolean")throw Error("Invalid preference");
+          if(!["wide","wrap","projectEditor"].includes(op.key)||typeof op.value!=="boolean")throw Error("Invalid preference");
           const prefs={...preferences(data[PREF]),[op.key]:op.value};
           await storage.set({[PREF]:prefs});return prefs;
         }

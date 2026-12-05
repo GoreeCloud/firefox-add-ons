@@ -44,6 +44,19 @@ class Fixture(BaseHTTPRequestHandler):
             <section data-testid=conversation-turn-3 data-turn=assistant><div data-message-author-role=assistant>Legacy answer</div></section>
             <form data-chatgpt-composer><div contenteditable=true role=textbox></div></form>
             <button id=add-turn onclick="let d=document.createElement('div');d.setAttribute('data-turn-key','late');d.innerHTML='<div data-content-search-unit-key=late:0:user>Later question</div>';document.body.append(d)">Add synthetic turn</button>"""
+        if self.path=="/project":
+            body=b"""<!doctype html><meta charset=utf-8><title>Project editor fixture</title>
+            <style>[role=dialog]{width:420px;max-width:420px;margin:8px auto;border:1px solid;padding:12px}textarea{height:64px;resize:none;width:100%}</style>
+            <main><form><textarea id=prompt-textarea aria-label=Prompt></textarea></form>
+            <section role=dialog aria-label="Personalization"><label>Instructions<textarea id=unrelated>Other setting</textarea></label></section>
+            <button id=open-project onclick="document.querySelector('#project').hidden=false">Project settings</button>
+            <section id=project role=dialog aria-labelledby=project-title hidden>
+              <h2 id=project-title>Project settings</h2>
+              <label for=instructions>Instructions</label><textarea id=instructions maxlength=8000>Existing private fixture instructions</textarea>
+              <label for=description>Description</label><textarea id=description>Other field</textarea>
+              <button id=save onclick="window.saved++;document.querySelector('#project').hidden=true">Save</button>
+              <button id=cancel onclick="document.querySelector('#project').hidden=true">Cancel</button>
+            </section></main><script>window.saved=0</script>"""
         if self.path=="/stale":
             body+=b"""<style>#gc-enhancer-host{pointer-events:none!important;transform:scale(.5)!important}</style>
             <button id=fixture-control type=button>Page control</button>
@@ -476,6 +489,45 @@ def main():
                 m.click(sel);m.click(opts[0][ELEMENT])
                 assert outline_text()==["You: Modern question","You: Later question"]
                 print("PASS live refresh and role filtering",flush=True)
+                m.call("WebDriver:Navigate",url=url+"project")
+                active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.find("#open-project"))
+                until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
+                result=m.js("const n=document.querySelector('#instructions'),d=document.querySelector('#project');return {height:n.getBoundingClientRect().height,width:d.getBoundingClientRect().width,resize:getComputedStyle(n).resize,max:n.maxLength,value:n.value,viewport:innerHeight}")
+                assert result["height"]>=min(460,result["viewport"]*.48)-1,result
+                assert result["resize"]=="vertical" and result["max"]==8000 and result["value"]=="Existing private fixture instructions",result
+                assert m.js("return ['#prompt-textarea','#unrelated','#description'].every(s=>!document.querySelector(s).classList.contains('gc-project-instructions-editor'))")
+                assert m.js("return document.querySelector('#save').getBoundingClientRect().width>0 && document.querySelector('#cancel').getBoundingClientRect().width>0 && window.saved===0")
+                print("PASS expanded project editor, native resize, original value/limit and unrelated fields preserved",flush=True)
+                m.call("WebDriver:ElementSendKeys",id=m.find("#instructions"),text=" more text")
+                assert m.js("return document.querySelector('#instructions').value.endsWith('more text') && window.saved===0")
+                m.click(m.find("#cancel"))
+                until(lambda:m.js("return !document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
+                m.click(m.find("#open-project"))
+                until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
+                m.click(m.find("#save"))
+                assert m.js("return window.saved===1")
+                print("PASS dynamically opened editor and native save/cancel remain functional",flush=True)
+                m.click(m.shadow_find(active,".launcher"))
+                m.click(m.shadow_find(active,'nav button[data-view="settings"]'))
+                field=m.shadow_find(active,".body label:nth-of-type(3) input")
+                assert m.call("WebDriver:IsElementSelected",id=field)["value"]
+                m.click(field)
+                m.call("WebDriver:Refresh")
+                active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.find("#open-project"))
+                assert m.js("return !document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')")
+                m.click(m.find("#cancel"))
+                m.click(m.shadow_find(active,".launcher"))
+                m.click(m.shadow_find(active,'nav button[data-view="settings"]'))
+                field=m.shadow_find(active,".body label:nth-of-type(3) input")
+                assert not m.call("WebDriver:IsElementSelected",id=field)["value"]
+                m.click(field)
+                m.click(m.shadow_find(active,"header button"))
+                m.click(m.find("#open-project"))
+                until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
+                print("PASS project editor preference persists and restores enhancement",flush=True)
+
 
 
                 print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)

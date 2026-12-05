@@ -3,3 +3,33 @@ html.gc-wide main [data-message-author-role] { max-width: none !important; }
 html.gc-wide main .group\/turn { max-width: min(96vw, 1100px) !important; }
 html.gc-wrap main pre {white-space:pre-wrap!important;overflow-wrap:anywhere;}
 html.gc-wrap main pre code {white-space:inherit!important;}
+
+/* Only positively identified project settings dialogs, never the chat composer. */
+.gc-project-instructions-dialog {
+  box-sizing: border-box !important;
+  width: min(960px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  max-height: calc(100dvh - 32px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+}
+textarea.gc-project-instructions-editor {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-height: min(460px, 48dvh) !important;
+  max-height: 70dvh !important;
+  resize: vertical !important;
+  overflow-y: auto !important;
+  line-height: 1.55 !important;
+}
+@media (max-width: 600px), (max-height: 600px) {
+  .gc-project-instructions-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+  textarea.gc-project-instructions-editor {
+    min-height: 38dvh !important;
+    max-height: 65dvh !important;
+  }
+}
