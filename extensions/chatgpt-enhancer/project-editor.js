@@ -20,7 +20,47 @@ function instructionField(node){
  || ["project-instructions","project_instructions","projectinstructions"].includes(norm(node.getAttribute("name")))
  || ["project-instructions","project_instructions","projectinstructions"].includes(norm(node.id));
 }
-let observer=null, scheduled=0, enabled=false;
+const LIMIT=8000, counters=new Map();
+let observer=null, scheduled=0, enabled=false, sequence=0;
+function updateCounter(field,entry){
+ const limit=field.maxLength>=0?Math.min(field.maxLength,LIMIT):LIMIT;
+ const count=field.value.length, remaining=limit-count;
+ const state=remaining<0?"over":remaining===0?"full":remaining<=Math.min(800,Math.floor(limit*.1))?"near":"normal";
+ const value=count.toLocaleString("en-US")+" / "+limit.toLocaleString("en-US")+" characters";
+ const detail=remaining<0?(-remaining).toLocaleString("en-US")+" over limit":remaining===0?"Limit reached":remaining.toLocaleString("en-US")+" remaining"+(state==="near"?" · Near limit":"");
+ if(entry.value.textContent!==value)entry.value.textContent=value;
+ if(entry.detail.textContent!==detail)entry.detail.textContent=detail;
+ entry.node.dataset.state=state;
+ // Announce threshold transitions only, not every keystroke.
+ if(entry.state!==state){
+  entry.live.textContent=state==="near"?"Approaching instruction character limit.":state==="full"?"Instruction character limit reached.":state==="over"?"Instructions exceed the character limit.":"";
+  entry.state=state;
+ }
+}
+function attachCounter(field){
+ let entry=counters.get(field);
+ if(!entry){
+  const node=document.createElement("div");node.className="gc-project-character-counter";
+  do{node.id="gc-project-character-counter-"+(++sequence);}while(document.getElementById(node.id));
+  const value=document.createElement("span"),detail=document.createElement("span"),live=document.createElement("span");
+  live.className="gc-project-counter-sr";live.setAttribute("role","status");live.setAttribute("aria-live","polite");
+  node.append(value,detail,live);
+  entry={node,value,detail,live,state:null};
+  entry.update=()=>updateCounter(field,entry);
+  field.addEventListener("input",entry.update);field.addEventListener("change",entry.update);
+  counters.set(field,entry);
+ }
+ if(field.nextElementSibling!==entry.node)field.after(entry.node);
+ const ids=(field.getAttribute("aria-describedby")||"").split(/\s+/).filter(Boolean);
+ if(!ids.includes(entry.node.id))field.setAttribute("aria-describedby",[...ids,entry.node.id].join(" "));
+ updateCounter(field,entry);
+}
+function detachCounter(field,entry){
+ field.removeEventListener("input",entry.update);field.removeEventListener("change",entry.update);
+ const ids=(field.getAttribute("aria-describedby")||"").split(/\s+/).filter(x=>x&&x!==entry.node.id);
+ if(ids.length)field.setAttribute("aria-describedby",ids.join(" "));else field.removeAttribute("aria-describedby");
+ entry.node.remove();counters.delete(field);
+}
 function reconcile(){
  const selected=new Set(), modals=new Set();
  if(enabled){
@@ -36,12 +76,25 @@ function reconcile(){
  }
  for(const node of document.querySelectorAll("."+EDITOR))if(!selected.has(node))node.classList.remove(EDITOR);
  for(const node of document.querySelectorAll("."+MODAL))if(!modals.has(node))node.classList.remove(MODAL);
- for(const node of selected)node.classList.add(EDITOR);
+ for(const [field,entry] of counters)if(!selected.has(field))detachCounter(field,entry);
+ // Remove stale visual counters left behind by an invalidated extension instance.
+ for(const node of document.querySelectorAll(".gc-project-character-counter")){
+  if(![...counters.values()].some(entry=>entry.node===node)){
+   const field=node.previousElementSibling;
+   if(field?.tagName==="TEXTAREA"){
+    const ids=(field.getAttribute("aria-describedby")||"").split(/\s+/).filter(x=>x&&x!==node.id);
+    if(ids.length)field.setAttribute("aria-describedby",ids.join(" "));else field.removeAttribute("aria-describedby");
+   }
+   node.remove();
+  }
+ }
+ for(const node of selected){node.classList.add(EDITOR);attachCounter(node);}
  for(const node of modals)node.classList.add(MODAL);
 }
 function schedule(){if(!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;reconcile();});}
 function relevant(m){
  const t=m.target.nodeType===1?m.target:m.target.parentElement;
+ if(t?.closest(".gc-project-character-counter"))return false;
  if(t?.closest(DIALOG))return true;
  return [...m.addedNodes,...m.removedNodes].some(n=>n.nodeType===1&&(n.matches(DIALOG)||n.querySelector(DIALOG)));
 }
@@ -52,7 +105,7 @@ function setEnabled(value){
  reconcile();
  if(enabled){
   observer=new MutationObserver(records=>{if(records.some(relevant))schedule();});
-  observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["role","aria-label","aria-labelledby","aria-hidden","hidden","inert","open","disabled","readonly","name","id","for"]});
+  observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["role","aria-label","aria-labelledby","aria-hidden","hidden","inert","open","disabled","readonly","name","id","for","maxlength","aria-describedby"]});
  }
 }
 globalThis.GCProjectEditor=Object.freeze({setEnabled});

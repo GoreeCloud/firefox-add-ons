@@ -499,14 +499,34 @@ def main():
                 assert m.js("return ['#prompt-textarea','#unrelated','#description'].every(s=>!document.querySelector(s).classList.contains('gc-project-instructions-editor'))")
                 assert m.js("return document.querySelector('#save').getBoundingClientRect().width>0 && document.querySelector('#cancel').getBoundingClientRect().width>0 && window.saved===0")
                 print("PASS expanded project editor, native resize, original value/limit and unrelated fields preserved",flush=True)
+                counter=".gc-project-character-counter"
+                assert m.js("return document.querySelectorAll('.gc-project-character-counter').length")==1
+                assert m.js("return document.querySelector('.gc-project-character-counter').textContent.includes('37 / 8,000 characters')") or m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent===document.querySelector('#instructions').value.length+' / 8,000 characters'")
+                assert m.js("return document.querySelector('#instructions').getAttribute('aria-describedby').split(' ').includes(document.querySelector('.gc-project-character-counter').id)")
+                # Use only synthetic text; exercise the input event and native length cap.
+                for count,state in [(7199,"normal"),(7200,"near"),(7999,"near"),(8000,"full"),(8001,"over")]:
+                    m.js("const n=document.querySelector('#instructions');n.value='x'.repeat("+str(count)+");n.dispatchEvent(new Event('input',{bubbles:true}));")
+                    assert m.js("return document.querySelector('.gc-project-character-counter').dataset.state")==state
+                    assert m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent")==f"{count:,} / 8,000 characters"
+                m.js("const n=document.querySelector('#instructions');n.value='😀';n.dispatchEvent(new Event('input',{bubbles:true}));")
+                assert m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent")=="2 / 8,000 characters"
+                m.js("const n=document.querySelector('#instructions');n.value='Existing private fixture instructions';n.dispatchEvent(new Event('input',{bubbles:true}));n.maxLength=4000;")
+                until(lambda:m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent.endsWith('/ 4,000 characters')"))
+                m.js("document.querySelector('#instructions').maxLength=8000")
+                until(lambda:m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent.endsWith('/ 8,000 characters')"))
+                print("PASS live count, near/full/over warnings, Unicode and native lower limit",flush=True)
+
                 m.call("WebDriver:ElementSendKeys",id=m.find("#instructions"),text=" more text")
                 assert m.js("return document.querySelector('#instructions').value.endsWith('more text') && window.saved===0")
+                assert m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent===document.querySelector('#instructions').value.length+' / 8,000 characters'")
                 m.click(m.find("#cancel"))
                 until(lambda:m.js("return !document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
                 m.click(m.find("#open-project"))
                 until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
                 m.click(m.find("#save"))
                 assert m.js("return window.saved===1")
+                until(lambda:m.js("return !document.querySelector('.gc-project-character-counter')"))
+                assert m.js("return !document.querySelector('#instructions').hasAttribute('aria-describedby')")
                 print("PASS dynamically opened editor and native save/cancel remain functional",flush=True)
                 m.click(m.shadow_find(active,".launcher"))
                 m.click(m.shadow_find(active,'nav button[data-view="settings"]'))
@@ -517,6 +537,7 @@ def main():
                 active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
                 m.click(m.find("#open-project"))
                 assert m.js("return !document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')")
+                assert m.js("return !document.querySelector('.gc-project-character-counter')")
                 m.click(m.find("#cancel"))
                 m.click(m.shadow_find(active,".launcher"))
                 m.click(m.shadow_find(active,'nav button[data-view="settings"]'))
@@ -526,6 +547,7 @@ def main():
                 m.click(m.shadow_find(active,"header button"))
                 m.click(m.find("#open-project"))
                 until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
+                assert m.js("return document.querySelectorAll('.gc-project-character-counter').length")==1
                 print("PASS project editor preference persists and restores enhancement",flush=True)
 
 
