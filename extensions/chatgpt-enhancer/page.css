@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+html.gc-wide main [data-message-author-role] { max-width: none !important; }
+html.gc-wide main .group\/turn { max-width: min(96vw, 1100px) !important; }
+html.gc-wrap main pre {white-space:pre-wrap!important;overflow-wrap:anywhere;}
+html.gc-wrap main pre code {white-space:inherit!important;}

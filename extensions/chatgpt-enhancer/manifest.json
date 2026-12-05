@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "GoreeCloud ChatGPT Enhancer",
+  "version": "0.2.0",
+  "description": "Private prompt library and productivity tools for chatgpt.com.",
+  "homepage_url": "https://github.com/GoreeCloud/firefox-add-ons",
+  "incognito": "not_allowed",
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "ChatGPT Enhancer"
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "commands": {
+    "toggle-library": {
+      "suggested_key": {
+        "default": "Alt+Shift+G"
+      },
+      "description": "Open ChatGPT Enhancer"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "core.js",
+        "content.js"
+      ],
+      "css": [
+        "page.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "chatgpt-enhancer@goreecloud.com",
+      "strict_min_version": "139.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  }
+}
