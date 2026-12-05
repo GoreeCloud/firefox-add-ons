@@ -239,7 +239,10 @@ def main():
                     until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
                     geometry=m.js("const d=document.querySelector('#project'),e=document.querySelector('#instructions'),c=document.querySelector('.gc-project-character-counter');return {w:innerWidth,h:innerHeight,dw:d.getBoundingClientRect().width,dh:d.getBoundingClientRect().height,ew:e.getBoundingClientRect().width,eh:e.getBoundingClientRect().height,sw:d.scrollWidth,cw:d.clientWidth,resize:getComputedStyle(e).resize,described:e.getAttribute('aria-describedby'),counter:c.id}")
                     assert geometry["dw"]<=geometry["w"] and geometry["dh"]<=geometry["h"]
-                    assert geometry["sw"]<=geometry["cw"]+2 and geometry["ew"]<=geometry["dw"]
+                    # Inspect the overflowing descendants, never user text.
+                    geometry["children"]=m.js("return [...document.querySelector('#project').children].map(n=>({tag:n.tagName,id:n.id,width:n.getBoundingClientRect().width,box:getComputedStyle(n).boxSizing,scroll:n.scrollWidth,client:n.clientWidth}))")
+                    print("Narrow fixture geometry "+json.dumps(geometry),flush=True)
+                    assert geometry["sw"]<=geometry["cw"]+2 and geometry["ew"]<=geometry["dw"],geometry
                     assert geometry["resize"]=="vertical" and geometry["counter"] in geometry["described"].split()
                     print("PASS narrow native project editor, no horizontal overflow, accessible counter association",flush=True)
                     m.js("const e=document.querySelector('#instructions');e.value='x'.repeat(7200);e.dispatchEvent(new Event('input',{bubbles:true}));")
