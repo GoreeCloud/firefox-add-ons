@@ -30,7 +30,63 @@
     const ids=new Set();
     return v.prompts.map(p=>{const n=normalize(p);if(ids.has(n.id)) n.id=crypto.randomUUID();ids.add(n.id);return n;});
   }
-  function backup(prompts){return JSON.stringify({format:"goreecloud-chatgpt-prompts",version:1,prompts},null,2);}
-  const api={MAX,LIMIT,starters,normalize,variables,fill,filter,parseBackup,backup};
+  function backup(prompts){
+    const text=JSON.stringify({format:"goreecloud-chatgpt-prompts",version:1,prompts},null,2);
+    if(new TextEncoder().encode(text).length>1024*1024) throw Error("Library exceeds 1 MiB backup limit");
+    return text;
+  }
+  function library(raw){
+    if(raw===undefined)return starters.map(p=>({...p,tags:[...p.tags]}));
+    if(!Array.isArray(raw)||raw.length>MAX)throw Error("Invalid stored library; restore from backup");
+    const seen=new Set();
+    return raw.map(p=>{
+      const n=normalize(p);
+      if(n.id!==p.id||seen.has(n.id))throw Error("Invalid or duplicate stored prompt ID");
+      seen.add(n.id);return n;
+    });
+  }
+  function mutate(raw, op){
+    const items=library(raw);
+    if(!op||typeof op!=="object")throw Error("Invalid library operation");
+    let next;
+    if(op.kind==="create"){
+      const p=normalize(op.prompt);
+      if(items.some(x=>x.id===p.id))throw Error("Prompt already exists");
+      next=[p,...items];
+    }else if(op.kind==="edit"||op.kind==="delete"){
+      const expected=normalize(op.expected);
+      const current=items.find(x=>x.id===expected.id);
+      if(!current||JSON.stringify(current)!==JSON.stringify(expected))throw Error("Prompt changed in another tab; reopen it before retrying");
+      if(op.kind==="delete")next=items.filter(x=>x.id!==expected.id);
+      else {
+        const p=normalize(op.prompt);
+        if(p.id!==expected.id)throw Error("Prompt ID cannot change");
+        next=items.map(x=>x.id===p.id?p:x);
+      }
+    }else if(op.kind==="favorite"){
+      if(!items.some(x=>x.id===op.id))throw Error("Prompt no longer exists");
+      next=items.map(x=>x.id===op.id?{...x,favorite:!x.favorite}:x);
+    }else if(op.kind==="replace"){
+      if(JSON.stringify(items)!==JSON.stringify(library(op.expected)))throw Error("Library changed in another tab; review before replacing");
+      next=library(op.prompts);
+    }else throw Error("Unknown library operation");
+    if(next.length>MAX)throw Error("Library limit reached");
+    backup(next);
+    return next;
+  }
+  function writer(storage,key){
+    let queue=Promise.resolve();
+    return op=>{
+      const result=queue.then(async()=>{
+        const raw=(await storage.get(key))[key];
+        const next=mutate(raw,op);
+        await storage.set({[key]:next});
+        return next;
+      });
+      queue=result.catch(()=>{});
+      return result;
+    };
+  }
+  const api={MAX,LIMIT,starters,normalize,variables,fill,filter,parseBackup,backup,library,mutate,writer};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);
