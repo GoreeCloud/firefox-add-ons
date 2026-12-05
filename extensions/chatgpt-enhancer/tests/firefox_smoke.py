@@ -29,6 +29,15 @@ class Fixture(BaseHTTPRequestHandler):
         <form><textarea id=prompt-textarea aria-label=Prompt></textarea>
         <button>Send</button></form></main>
         <script>window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
+        if self.path=="/stale":
+            body+=b"""<style>#gc-enhancer-host{pointer-events:none!important;transform:scale(.5)!important}</style>
+            <button id=fixture-control type=button>Page control</button>
+            <script>
+            const stale=document.createElement('div');stale.id='gc-enhancer-host';
+            stale.attachShadow({mode:'closed'}).innerHTML='<button class="launcher" style="pointer-events:auto">Prompts</button>';
+            document.documentElement.append(stale);
+            window.pageClicks=0;document.querySelector('#fixture-control').onclick=()=>window.pageClicks++;
+            </script>"""
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -90,13 +99,13 @@ class Marionette:
             if b==b":": break
             n+=b
         return json.loads(self.io.read(int(n)))
-    def call(self, name, **args):
+    def call(self, method, **args):
         self.seq+=1
-        payload=json.dumps([0,self.seq,name,args]).encode()
+        payload=json.dumps([0,self.seq,method,args]).encode()
         self.sock.sendall(str(len(payload)).encode()+b":"+payload)
         result=self.recv()
         if result[1]!=self.seq: raise RuntimeError("Unexpected Marionette response")
-        if result[2]: raise RuntimeError(name+": "+str(result[2].get("error"))+" "+str(result[2].get("message"))[:300])
+        if result[2]: raise RuntimeError(method+": "+str(result[2].get("error"))+" "+str(result[2].get("message"))[:300])
         return result[3]
     def js(self, script, *args):
         return self.call("WebDriver:ExecuteScript",script=script,args=list(args),newSandbox=True).get("value")
@@ -126,6 +135,7 @@ def main():
     parser.add_argument("--workdir",type=Path,required=True,help="Existing private directory accessible to Firefox")
     parser.add_argument("--upgrade",action="store_true",help="Seed historical storage with a synthetic same-ID predecessor")
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
+    parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
     assert args.workdir.is_dir()
@@ -153,6 +163,59 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.launcher_predecessor:
+                    prev=work/"previous.xpi";prev.write_bytes(args.launcher_predecessor.read_bytes())
+                    result=m.call("Addon:Install",path=str(prev),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url+"stale")
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(root,".launcher"))
+                    assert m.js("return document.querySelectorAll('#gc-enhancer-host').length") == 1
+                    try:
+                        m.shadow_find(root,".panel")
+                    except RuntimeError:
+                        pass
+                    else:
+                        raise AssertionError("Prior version unexpectedly replaced inert host")
+                    print("PASS reproduced previous inert-host failure",flush=True)
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url+"stale")
+                    def mounted():
+                        r=m.call("WebDriver:GetShadowRoot",id=m.find("#gc-enhancer-host"))["value"][SHADOW]
+                        m.shadow_find(r,".launcher svg")
+                        return r
+                    root=until(mounted)
+                    assert m.js("return document.querySelectorAll('#gc-enhancer-host').length")==1
+                    button=m.shadow_find(root,".launcher")
+                    rect=m.call("WebDriver:GetElementRect",id=button)
+                    rect=rect.get("value",rect)
+                    assert rect["width"]==52 and rect["height"]==52,rect
+                    assert m.call("WebDriver:GetElementAttribute",id=button,name="aria-label")["value"]=="Open ChatGPT Enhancer prompts"
+                    print("PASS stale host replaced; 52px circular glyph launcher",flush=True)
+                    m.click(button)
+                    panel=m.shadow_find(root,".panel")
+                    assert m.call("WebDriver:GetElementAttribute",id=panel,name="hidden")["value"] is None
+                    assert m.call("WebDriver:GetElementAttribute",id=button,name="aria-expanded")["value"]=="true"
+                    print("PASS pointer activation opens visible panel",flush=True)
+                    m.click(m.shadow_find(root,"header button"))
+                    assert m.call("WebDriver:GetElementAttribute",id=panel,name="hidden")["value"] is not None
+                    assert m.call("WebDriver:GetElementAttribute",id=button,name="aria-expanded")["value"]=="false"
+                    m.call("WebDriver:ElementSendKeys",id=button,text="\ue007")
+                    assert m.call("WebDriver:GetElementAttribute",id=panel,name="hidden")["value"] is None
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(root,"header button"),text="\ue00c")
+                    assert m.call("WebDriver:GetElementAttribute",id=panel,name="hidden")["value"] is not None
+                    print("PASS Enter opens and Escape closes panel",flush=True)
+                    m.click(m.find("#fixture-control"))
+                    assert m.js("return window.pageClicks")==1
+                    print("PASS page remains clickable outside extension",flush=True)
+                    m.call("WebDriver:Navigate",url=url)
+                    root=until(mounted)
+                    m.click(m.shadow_find(root,".launcher"))
+                    assert m.call("WebDriver:GetElementAttribute",id=m.shadow_find(root,".panel"),name="hidden")["value"] is None
+                    print("PASS navigation and reopening",flush=True)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.catalog_predecessor:
                     prev=work/"previous.xpi";prev.write_bytes(args.catalog_predecessor.read_bytes())
                     installed=m.call("Addon:Install",path=str(prev),temporary=True)

@@ -17,7 +17,7 @@ Live ChatGPT DOM compatibility, clipboard, reading controls, browser UI accessib
 Run against a fresh isolated profile and loopback-only HTTPS fixture (not a real ChatGPT account):
 ```sh
 python3 tools/package_extension.py
-python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --firefox 'flatpak run org.mozilla.firefox' --workdir "$HOME/.var/app/org.mozilla.firefox/cache" dist/chatgpt-enhancer-0.2.5-unsigned.xpi
+python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --firefox 'flatpak run org.mozilla.firefox' --workdir "$HOME/.var/app/org.mozilla.firefox/cache" dist/chatgpt-enhancer-0.2.6-unsigned.xpi
 ```
 The work directory must already exist and be accessible to the chosen Firefox binary. For native Firefox, choose a private temporary work directory and use --firefox firefox. The harness installs only the exact temporary XPI, uses a fresh profile, and routes the ChatGPT origin through a loopback CONNECT proxy that rejects other external destinations. No live account data or existing profile is used. On Firefox 161.0.1 (Flatpak), eight checks passed: launch, temporary install, scoped injection, panel, insertion without submission, background write, page reload persistence and two-tab stale-edit rejection. Legacy migration currently has unit evidence, not browser upgrade acceptance. Live site, visual, signing, restart and recovery gates remain open.
 
@@ -31,3 +31,6 @@ Controlled 0.2.4 results: Zen 1.25b and Firefox 161.0.1 each completed 14 functi
 
 ## GoreeCloud starter catalog and reading defaults (0.2.5)
 Both wide conversation and code wrapping default on; explicit saved off choices are respected. A serialized one-time upgrade removes only exact unmodified prior generic starter records, retains customized or user-created entries, adds 21 GoreeCloud workflows, and records completion with the library write. New prompts remain editable and removable; deleting them does not trigger reseeding. Existing historical snippets are preserved. A migration exceeding limits fails closed rather than discarding user data. Prompts contain no secrets and never auto-submit.
+
+## Launcher reliability (0.2.6)
+A new content-script instance replaces stale DOM hosts left by temporary reloads rather than trusting the DOM ID as proof of live listeners. The fixed, pointer-transparent host has an independently clickable circular 52px launcher; the panel receives pointer input while the page remains usable outside it. Native button activation, explicit open/close state, visible focus, reduced motion and an accessible tooltip are supported. Launcher glyph aiPrompt and launcher-specific tokens are derived from the reviewed MIT GoreeCloud/gc-ui revision 0e11c62; full shared UI qualification remains open. After replacing a temporary XPI, reload already-open ChatGPT tabs; the browser does not guarantee reinjection into existing documents. No added permissions.

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 (async () => {
 "use strict";
-if(document.getElementById("gc-enhancer-host"))return;
+// A temporary add-on reload can leave a DOM node whose old listeners are dead.
+if(globalThis.__gcEnhancerMount?.isConnected)return;
 const C=globalThis.GCEnhancer, KEY="gcPromptsV1", PREF="gcPreferencesV1";
 let data=await browser.storage.local.get([KEY,PREF,C.LEGACY]);
 let prompts=C.fromStorage(data,KEY), startupWarning="";
@@ -13,15 +14,21 @@ try{
 let prefs=C.preferences(data[PREF]), view="library", selected=null, using=false, priorFocus=null;
 let libraryQuery="", libraryTag="", libraryFavorites=false, libraryFolder="all";
 
-const host=document.createElement("div");host.id="gc-enhancer-host";document.documentElement.append(host);
+const host=document.createElement("div");host.id="gc-enhancer-host";
+// Isolate the stacking context from host-page utility rules; only controls receive input.
+for(const [key,value] of Object.entries({position:"fixed",inset:"0",zIndex:"2147483647",pointerEvents:"none",display:"block",margin:"0",padding:"0",border:"0",transform:"none",overflow:"visible"})){
+ host.style.setProperty(key.replace(/[A-Z]/g,x=>"-"+x.toLowerCase()),value,"important");
+}
 const shadow=host.attachShadow({mode:"closed"});
 const css=document.createElement("style");
 css.textContent=[
 ":host{all:initial;color-scheme:light dark;font:14px system-ui,sans-serif;--bg:#fff;--fg:#1d2633;--muted:#58677b;--line:#d7dfe8;--soft:#f1f5f9;--accent:#245bc4;--on:#fff;}",
 "@media(prefers-color-scheme:dark){:host{--bg:#18212c;--fg:#f2f5fa;--muted:#b4c1d2;--line:#3a485b;--soft:#253142;--accent:#a9c5ff;--on:#132342;}}",
 "*{box-sizing:border-box}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--soft);border-radius:9px;padding:8px 11px;min-height:34px}button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}",
-".launcher{position:fixed;z-index:2147483646;right:14px;bottom:82px;background:var(--bg);color:var(--fg);box-shadow:0 4px 22px #0003;border-radius:24px;font-weight:650}",
-".panel{position:fixed;z-index:2147483647;right:12px;top:12px;bottom:12px;width:min(410px,calc(100vw - 24px));display:flex;flex-direction:column;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 50px #0004;overflow:hidden} [hidden]{display:none!important}",
+// Launcher subset from GoreeCloud/gc-ui 0e11c62, MIT: control-lg, radius-full, icon-lg, motion-fast, ease and shadow-2.
+".launcher{position:absolute;z-index:1;right:16px;bottom:82px;width:52px;height:52px;min-height:52px;display:grid;place-items:center;padding:0;border-radius:9999px;border:1px solid var(--gc-launch-line);background:var(--gc-launch-surface);color:var(--gc-launch-text);box-shadow:0 10px 32px rgba(0,0,0,.13);pointer-events:auto;transition:transform 120ms cubic-bezier(.2,.8,.2,1),background 120ms cubic-bezier(.2,.8,.2,1)}.launcher svg{width:24px;height:24px;pointer-events:none}.launcher:hover{background:var(--gc-launch-hover);transform:translateY(-2px);border-color:var(--gc-launch-line)}.launcher:active{transform:scale(.96)}.launcher:focus-visible{outline:2px solid var(--gc-launch-focus);outline-offset:3px}",
+":host{--gc-launch-surface:#FFFFFF;--gc-launch-text:#202020;--gc-launch-line:#D2D2D2;--gc-launch-hover:#EEEEEE;--gc-launch-focus:#404040}@media(prefers-color-scheme:dark){:host{--gc-launch-surface:#1C1C1C;--gc-launch-text:#F4F4F4;--gc-launch-line:#595959;--gc-launch-hover:#292929;--gc-launch-focus:#D0D0D0}}@media(prefers-reduced-motion:reduce){.launcher{transition:none}.launcher:hover,.launcher:active{transform:none}}@media(forced-colors:active){.launcher{box-shadow:none}}",
+".panel{position:absolute;z-index:2;pointer-events:auto;right:12px;top:12px;bottom:12px;width:min(410px,calc(100vw - 24px));display:flex;flex-direction:column;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 50px #0004;overflow:hidden} [hidden]{display:none!important}",
 "header,nav,.toolbar,.row{display:flex;align-items:center;gap:8px}header{padding:15px 16px 10px;justify-content:space-between}h2{font-size:17px;margin:0}small,.sub{color:var(--muted);font-size:12px}nav{padding:0 16px 12px;border-bottom:1px solid var(--line)}nav button{flex:1}nav [aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:650}",
 ".body{padding:14px 16px;overflow:auto;flex:1;min-height:0}input:not([type=checkbox]),textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:38px}textarea{resize:vertical;min-height:110px}label{display:block;font-weight:600;margin:10px 0 5px}.toolbar{margin:9px 0;flex-wrap:wrap}.toolbar select{flex:1;width:auto}.stack{display:grid;gap:9px}.item{padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}.item strong{font-size:14px}.item p{color:var(--muted);margin:7px 0;white-space:pre-wrap;max-height:65px;overflow:hidden;font-size:12px}.item .row{flex-wrap:wrap}.status{padding:9px 16px;border-top:1px solid var(--line);font-size:12px;min-height:36px;color:var(--muted)}.grow{flex:1}.tag{display:inline-block;margin:0 5px 4px 0;padding:2px 6px;border-radius:6px;background:var(--soft);font-size:11px}.section{margin:10px 0 20px}.section h3{font-size:14px;margin:0 0 8px}.full{width:100%;text-align:left}.empty{color:var(--muted);padding:20px 0;text-align:center}",
 "@media(forced-colors:active){button,.panel,.item,input,textarea{border:1px solid ButtonText}.primary{forced-color-adjust:auto}}"
@@ -29,15 +36,34 @@ css.textContent=[
 shadow.append(css);
 const el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e;};
 const btn=(txt,fn,cls)=>{const b=el("button",txt,cls);b.type="button";b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>status(e.message||"Action failed")));return b;};
-const launch=btn("Prompts",toggle,"launcher");launch.setAttribute("aria-label","Open ChatGPT Enhancer");shadow.append(launch);
-const panel=el("section",null,"panel");panel.hidden=true;panel.setAttribute("role","region");panel.setAttribute("aria-label","ChatGPT Enhancer");shadow.append(panel);
+const launch=el("button",null,"launcher");launch.type="button";
+launch.setAttribute("aria-label","Open ChatGPT Enhancer prompts");launch.setAttribute("aria-expanded","false");launch.setAttribute("aria-controls","gc-enhancer-panel");launch.title="Prompts (Alt+Shift+G)";
+const glyph=document.createElementNS("http://www.w3.org/2000/svg","svg");
+for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"}))glyph.setAttribute(key,value);
+// aiPrompt glyph from GoreeCloud/gc-ui 0e11c62 (MIT).
+for(const d of ["M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 8h10m-10 4h6","M16 11v3m-1.5-1.5h3"]){const path=document.createElementNS(glyph.namespaceURI,"path");path.setAttribute("d",d);glyph.append(path);}
+launch.append(glyph);shadow.append(launch);
+launch.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();openPanel();});
+const panel=el("section",null,"panel");panel.hidden=true;panel.id="gc-enhancer-panel";panel.setAttribute("role","region");panel.setAttribute("aria-label","ChatGPT Enhancer");shadow.append(panel);
 const header=el("header"), heading=el("div");heading.append(el("h2","ChatGPT Enhancer"),el("small","GoreeCloud · Local workspace"));header.append(heading,btn("Close",toggle));panel.append(header);
 const nav=el("nav"), body=el("div",null,"body"), feedback=el("div","Stored on this device · Alt+Shift+G","status");feedback.setAttribute("role","status");if(startupWarning)feedback.textContent=startupWarning;
 const tabs=[["library","Prompts"],["chat","Chat tools"],["settings","Settings"]];
 for(const [key,title] of tabs){const b=btn(title,()=>{view=key;selected=null;using=false;render();});b.dataset.view=key;nav.append(b);}
 panel.append(nav,body,feedback);
 function status(msg){feedback.textContent=msg;}
-function toggle(restore=true){panel.hidden=!panel.hidden;launch.hidden=!panel.hidden;if(!panel.hidden){priorFocus=document.activeElement;render();panel.querySelector("button").focus();}else if(restore){if(priorFocus?.isConnected&&priorFocus!==host)priorFocus.focus();else launch.focus();}}
+function openPanel(){
+ if(!panel.hidden)return;
+ priorFocus=document.activeElement;
+ panel.hidden=false;launch.hidden=true;launch.setAttribute("aria-expanded","true");
+ try{render();}catch(e){body.replaceChildren(el("p","Unable to open the prompt library. Refresh ChatGPT and try again."));status("Panel rendering failed");}
+ header.querySelector("button").focus();
+}
+function closePanel(restore=true){
+ if(panel.hidden)return;
+ panel.hidden=true;launch.hidden=false;launch.setAttribute("aria-expanded","false");
+ if(restore){if(priorFocus?.isConnected&&priorFocus!==host)priorFocus.focus();else launch.focus();}
+}
+function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
 shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden){e.stopPropagation();toggle();}});
 browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}});
 async function persist(op){
@@ -77,4 +103,8 @@ function chatTools(){const actions=el("div",null,"stack");actions.append(btn("Co
  const s=searchBox("Search loaded conversation"), list=el("div",null,"stack");body.append(actions,el("h3","Conversation outline"),s,list);const draw=()=>{list.replaceChildren();const q=s.value.trim().toLowerCase();const m=messages().filter(n=>q?n.innerText.toLowerCase().includes(q):n.dataset.messageAuthorRole==="user");if(!m.length)list.append(el("p","No matching loaded messages","empty"));for(const n of m){list.append(btn((n.dataset.messageAuthorRole==="user"?"You: ":"Assistant: ")+n.innerText.slice(0,140),()=>{toggle();n.scrollIntoView({block:"center",behavior:"instant"});},"full"));}};s.addEventListener("input",draw);draw();}
 function settings(){body.append(el("h3","Reading preferences"));for(const [key,label] of [["wide","Wide conversation (best effort)"],["wrap","Wrap long code lines"]]){const l=el("label",label+" "),i=el("input");i.type="checkbox";i.checked=!!prefs[key];l.append(i);i.addEventListener("change",async()=>{try{const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op:{kind:"preference",key,value:i.checked}});if(!result?.ok)throw Error(result?.error||"Preference write failed");prefs=C.preferences(result.prefs);applyPrefs();}catch(e){i.checked=!!prefs[key];status("Setting could not be saved");}});body.append(l);}
  body.append(el("h3","Library backup"),btn("Export prompts",()=>{download("goreecloud-prompts.json",C.backup(prompts),"application/json");status("Backup export requested");}));const file=el("input");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Choose current or legacy prompt library backup");body.append(file,btn("Merge backup (keep existing)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());if(confirm("Merge "+next.length+" prompts? Existing prompts are retained; conflicting IDs get new IDs.")){await persist({kind:"merge",prompts:next});status("Library merged");}}),btn("Replace library from backup (current or legacy)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());const expected=prompts.slice();if(confirm("Replace the local library with "+next.length+" prompts?")){await persist({kind:"replace",expected,prompts:next});status("Library imported");}}),el("h3","Privacy & scope"),el("p","Prompts and settings remain in Firefox local extension storage. Chat tools read loaded messages only when opened. Nothing is sent by this extension. Inserting a prompt never submits it. Exported files are not encrypted. Legacy snippets are available when no new library exists; older drafts and preferences are not imported or deleted. Independent extension; not affiliated with OpenAI."));}
+// Replace stale extension hosts after a new content-script instance initializes.
+for(const old of document.querySelectorAll("#gc-enhancer-host"))old.remove();
+document.documentElement.append(host);
+globalThis.__gcEnhancerMount=host;
 })();
