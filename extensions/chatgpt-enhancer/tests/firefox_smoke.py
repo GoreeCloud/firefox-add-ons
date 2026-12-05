@@ -165,6 +165,7 @@ def main():
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
+    parser.add_argument("--persistent-qualification",action="store_true",help="Verify signed permanent installation and restart with synthetic data only")
     parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
@@ -200,6 +201,52 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.persistent_qualification:
+                    result=m.call("Addon:Install",path=str(xpi),temporary=False)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    print("PASS normal permanent installation",flush=True)
+                    def open_library():
+                        m.call("WebDriver:Navigate",url=url)
+                        root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                        m.click(m.shadow_find(root,".launcher"))
+                        return root
+                    root=open_library()
+                    print("PASS content script mounted on first fresh navigation",flush=True)
+                    m.click(m.shadow_find(root,".toolbar button.primary"))
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(root,".body label input"),text="Signed restart fixture")
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(root,".body textarea"),text="Synthetic restart content")
+                    m.click(m.shadow_find(root,".body button.primary"))
+                    until(lambda:"Signed restart fixture" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"])
+                    m.click(m.shadow_find(root,'nav button[data-view="settings"]'))
+                    pref=m.shadow_find(root,".body label:nth-of-type(3) input")
+                    assert m.call("WebDriver:IsElementSelected",id=pref)["value"]
+                    m.click(pref)
+                    until(lambda:not m.call("WebDriver:IsElementSelected",id=pref)["value"])
+                    print("PASS synthetic prompt and preference written",flush=True)
+                    try:m.call("Marionette:Quit",flags=["eAttemptQuit"])
+                    except (RuntimeError,EOFError,OSError):pass
+                    m.close();m=None
+                    assert proc.wait(timeout=30)==0
+                    deadline=time.monotonic()+12
+                    while (profile/".parentlock").exists() and time.monotonic()<deadline:time.sleep(.2)
+                    def registry():
+                        rows=[a for a in json.loads((profile/"extensions.json").read_text())["addons"] if a.get("id")==ADDON]
+                        assert len(rows)==1
+                        a=rows[0]
+                        assert a["active"] and a["signedState"]==2 and a["location"]=="app-profile"
+                        assert (profile/"extensions"/(ADDON+".xpi")).read_bytes()==xpi.read_bytes()
+                    registry()
+                    print("PASS signed state and exact persistent package before restart",flush=True)
+                    proc=subprocess.Popen(shlex.split(args.firefox)+["--headless","--no-remote","--profile",str(profile),"--marionette","about:blank"],stdout=log,stderr=log,start_new_session=True)
+                    m=Marionette(mp,proc)
+                    m.call("WebDriver:NewSession",acceptInsecureCerts=True)
+                    root=open_library()
+                    assert "Signed restart fixture" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
+                    m.click(m.shadow_find(root,'nav button[data-view="settings"]'))
+                    assert not m.call("WebDriver:IsElementSelected",id=m.shadow_find(root,".body label:nth-of-type(3) input"))["value"]
+                    registry()
+                    print("PASS signed restart without reinstall: content script, synthetic prompt, preference, package and signed state retained",flush=True)
+                    return
                 if args.accessibility_qualification:
                     installed=m.call("Addon:Install",path=str(xpi),temporary=True)
                     assert installed.get("value")==ADDON or installed.get("id")==ADDON
