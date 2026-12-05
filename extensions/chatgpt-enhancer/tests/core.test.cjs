@@ -145,3 +145,63 @@ test("project editor preference defaults on and honors opt-out",async()=>{
  await Promise.all([write({kind:"preference",key:"wide",value:false}),write({kind:"preference",key:"projectEditor",value:false})]);
  assert.deepEqual(data[C.PREF],{wide:false,wrap:true,projectEditor:false});
 });
+
+function backgroundFixture(){
+ const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
+ const listeners={},data={};let reads=0,writes=0;
+ const browser={
+  runtime:{id:"chatgpt-enhancer@goreecloud.com",onMessage:{addListener(fn){listeners.message=fn;}}},
+  action:{onClicked:{addListener(fn){listeners.action=fn;}}},
+  commands:{onCommand:{addListener(fn){listeners.command=fn;}}},
+  storage:{local:{async get(){reads++;return structuredClone(data);},async set(v){writes++;Object.assign(data,structuredClone(v));}}}
+ };
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../background.js"),"utf8"),{browser,GCEnhancer:C,URL});
+ return {message:listeners.message,data,counts:()=>({reads,writes})};
+}
+const trustedSender={id:"chatgpt-enhancer@goreecloud.com",frameId:0,url:"https://chatgpt.com/c/fixture"};
+test("background rejects foreign IDs, frames, origins and malformed senders before storage access",async()=>{
+ const b=backgroundFixture(),op={type:"gc-library-mutate",op:{kind:"initialize"}};
+ for(const sender of [
+  undefined,null,{}, {...trustedSender,id:"unrelated@example.invalid"},
+  {...trustedSender,frameId:1},{...trustedSender,frameId:undefined},
+  {...trustedSender,url:"https://chatgpt.com.example.invalid/"},
+  {...trustedSender,url:"http://chatgpt.com/"},
+  {...trustedSender,url:"https://example.invalid/?site=chatgpt.com"},
+  {...trustedSender,url:"about:blank"},{...trustedSender,url:"not a URL"},
+  {...trustedSender,url:"moz-extension://synthetic/"}
+ ]){
+  const r=await b.message(op,sender);assert.equal(r.ok,false);assert.equal(r.error,"Unauthorized library request");
+ }
+ assert.equal(b.message({type:"unknown"},trustedSender),undefined);
+ assert.equal(b.message(null,trustedSender),undefined);
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
+});
+test("background allows scoped top-frame request and rejects invalid mutations without writes",async()=>{
+ const b=backgroundFixture(),send=op=>b.message({type:"gc-library-mutate",op},trustedSender);
+ assert.equal((await send({kind:"initialize"})).prompts.length,21);
+ const snapshot=structuredClone(b.data),before=b.counts().writes;
+ for(const op of [null,{}, {kind:"unknown"},{kind:"preference",key:"__proto__",value:true},
+  {kind:"preference",key:"wide",value:"false"},{kind:"create",prompt:{id:"bad",title:"",body:"x"}}]){
+  assert.equal((await send(op)).ok,false);assert.equal(b.counts().writes,before);assert.deepEqual(b.data,snapshot);
+ }
+ assert.equal((await send({kind:"preference",key:"wide",value:false})).prefs.wide,false);
+ assert.equal(b.counts().writes,before+1);
+});
+test("imports discard unexpected prototype keys and preserve literal markup as text",()=>{
+ const prompt=JSON.parse('{"id":"safe","title":"Example","body":"<img src=x onerror=alert(1)>","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}');
+ const [p]=C.parseBackup(JSON.stringify({format:"goreecloud-chatgpt-prompts",version:1,prompts:[prompt]}));
+ assert.deepEqual(Object.keys(p).sort(),["body","favorite","folder","id","pinned","tags","title"]);
+ assert.equal(p.body,prompt.body);assert.equal(Object.prototype.polluted,undefined);
+ assert.equal(C.fill("{{constructor}} {{topic}}",Object.create({constructor:"inherited",topic:"inherited"})),"{{constructor}} {{topic}}");
+});
+test("backup cap measures UTF-8 bytes and storage-write failure does not poison queue",async()=>{
+ const text="😀".repeat(300000);assert.ok(text.length<1048576);
+ assert.throws(()=>C.parseBackup(text),/1 MiB/);
+ const data={};let fail=true;
+ const storage={async get(){return structuredClone(data);},async set(v){if(fail){fail=false;throw Error("Synthetic quota failure");}Object.assign(data,structuredClone(v));}};
+ const write=C.writer(storage,"new");
+ await assert.rejects(write({kind:"create",prompt:{id:"failed",title:"Failed",body:"Not stored"}}),/quota/);
+ assert.deepEqual(data,{});
+ await write({kind:"create",prompt:{id:"ok",title:"Recovered",body:"Stored"}});
+ assert.ok(data.new.some(p=>p.id==="ok"));assert.ok(!data.new.some(p=>p.id==="failed"));
+});
