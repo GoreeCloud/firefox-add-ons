@@ -25,6 +25,10 @@ jobs:
           python3 tools/package_extension.py
           sha256sum -c /tmp/package.sha256
 
+      - name: Verify official icon and package resources
+        run: |
+          version=$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')
+          python3 tools/verify_extension_icon.py "dist/chatgpt-enhancer-$version-unsigned.xpi"
       - name: Controlled Firefox runtime and file recovery
         timeout-minutes: 8
         run: |

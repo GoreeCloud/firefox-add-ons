@@ -46,3 +46,6 @@ Founder requested more visible editing space. Default-on scoped enhancement reco
 
 ## Project Instructions character counter (0.2.10)
 Default-on with the expanded editor: local UTF-16 code-unit count, matching native textarea maxlength semantics. Displays used/limit and remaining or excess, warns within the final 10 percent (up to 800 units), and announces threshold changes accessibly. Uses the requested 8,000 cap or smaller native maxlength. Does not truncate, save, store or transmit instruction content. Counter and its accessible description are removed when the editor is closed or disabled. Controlled Zen and Firefox tests passed boundaries, typing, Unicode, changing native limit, cleanup and all prior regressions. Live 0.2.10 appearance remains to be confirmed.
+
+## Official Prompt Mark (0.2.12)
+Founder approved December 5, 2026. Exact revision-pinned central SVG (brand-assets PR #57, head d957cb29c3ca6d2896e2b0f437ed3f7a8826da19) supplies toolbar and add-on manager icons. Approved candidate and master render pixel-identically at 16/32/48/64/128 px. Inherited MIT glyph notice packaged; composite artwork rights remain separately governed. No change to permissions, storage, site behavior or launcher. See icons/PROVENANCE.txt. Native toolbar, live Zen and signing remain separate qualification gates.
