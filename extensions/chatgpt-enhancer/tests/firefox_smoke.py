@@ -35,6 +35,15 @@ class Fixture(BaseHTTPRequestHandler):
             <div data-message-author-role=user hidden>Hidden message</div>
             <form><textarea id=prompt-textarea>Existing draft</textarea><button>Send</button></form></div>
             <script>window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
+        if self.path=="/modern":
+            body=b"""<!doctype html><title>Modern synthetic fixture</title>
+            <nav><div data-turn-key=nav><div data-content-search-unit-key="nav:0:user">Sidebar secret</div></div></nav>
+            <div data-turn-key="fixture-u"><div data-content-search-unit-key="synthetic:0:user"><div data-user-message-bubble=true>Modern question</div><button>Not question text</button></div></div>
+            <div data-turn-key="fixture-a"><div data-content-search-unit-key="synthetic:0:assistant">Modern answer one</div><div data-content-search-unit-key="synthetic:1:assistant">Modern answer two</div></div>
+            <div data-turn-key="hidden" hidden><div data-content-search-unit-key="hidden:0:assistant">Hidden secret</div></div>
+            <section data-testid=conversation-turn-3 data-turn=assistant><div data-message-author-role=assistant>Legacy answer</div></section>
+            <form data-chatgpt-composer><div contenteditable=true role=textbox></div></form>
+            <button id=add-turn onclick="let d=document.createElement('div');d.setAttribute('data-turn-key','late');d.innerHTML='<div data-content-search-unit-key=late:0:user>Later question</div>';document.body.append(d)">Add synthetic turn</button>"""
         if self.path=="/stale":
             body+=b"""<style>#gc-enhancer-host{pointer-events:none!important;transform:scale(.5)!important}</style>
             <button id=fixture-control type=button>Page control</button>
@@ -439,6 +448,35 @@ def main():
                 until(lambda:m.js("return document.querySelector('#prompt-textarea').value.startsWith('Existing draft\\n\\nSynthetic content only')"))
                 assert m.js("return window.sent")==0
                 print("PASS draft append confirmation preserves existing text and never sends",flush=True)
+                m.call("WebDriver:Navigate",url=url+"modern")
+                active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                m.click(m.shadow_find(active,".launcher"))
+                m.click(m.shadow_find(active,'nav button[data-view="chat"]'))
+                def outline_text():
+                    result=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=active,using="css selector",value=".body .stack:last-child button")
+                    if isinstance(result,dict):result=result["value"]
+                    return [m.call("WebDriver:GetElementText",id=e[ELEMENT])["value"] for e in result]
+                rows=outline_text()
+                assert len(rows)==3,rows
+                assert rows[0]=="You: Modern question",rows
+                assert "Modern answer one" in rows[1] and "Modern answer two" in rows[1],rows
+                assert rows[2]=="Assistant: Legacy answer",rows
+                assert not any("secret" in row for row in rows)
+                m.click(m.shadow_find(active,"details summary"))
+                counts=json.loads(m.call("WebDriver:GetElementText",id=m.shadow_find(active,"details pre"))["value"])
+                assert counts["modernContentUnits"]==5 and counts["detectedUserTurns"]==1 and counts["detectedAssistantTurns"]==2,counts
+                assert all(isinstance(v,int) for v in counts.values())
+                print("PASS modern and mixed layout detection, segment aggregation, private diagnostics",flush=True)
+                m.click(m.find("#add-turn"))
+                m.click(m.shadow_find(active,".toolbar button"))
+                assert len(outline_text())==4
+                sel=m.shadow_find(active,'select[aria-label="Filter conversation role"]')
+                opts=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=active,using="css selector",value='select[aria-label="Filter conversation role"] option[value="user"]')
+                if isinstance(opts,dict):opts=opts["value"]
+                m.click(sel);m.click(opts[0][ELEMENT])
+                assert outline_text()==["You: Modern question","You: Later question"]
+                print("PASS live refresh and role filtering",flush=True)
+
 
                 print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
             finally:

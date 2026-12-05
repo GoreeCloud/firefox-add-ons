@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GoreeCloud ChatGPT Enhancer",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Private prompt library and productivity tools for chatgpt.com.",
   "homepage_url": "https://github.com/GoreeCloud/firefox-add-ons",
   "incognito": "not_allowed",
@@ -32,6 +32,7 @@
       ],
       "js": [
         "core.js",
+        "conversation.js",
         "content.js"
       ],
       "css": [
