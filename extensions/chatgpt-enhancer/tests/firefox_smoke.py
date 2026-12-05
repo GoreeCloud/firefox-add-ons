@@ -164,6 +164,7 @@ def main():
     parser.add_argument("--upgrade",action="store_true",help="Seed historical storage with a synthetic same-ID predecessor")
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
+    parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
     parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
@@ -199,6 +200,57 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.accessibility_qualification:
+                    installed=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+                    m.call("WebDriver:SetWindowRect",width=480,height=640)
+                    m.call("WebDriver:Navigate",url=url)
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    def key(sel,k):
+                        m.call("WebDriver:ElementSendKeys",id=m.shadow_find(root,sel),text=k)
+                    def attr(sel,name):
+                        return m.call("WebDriver:GetElementAttribute",id=m.shadow_find(root,sel),name=name)["value"]
+                    def rect(sel):
+                        return m.call("WebDriver:GetElementRect",id=m.shadow_find(root,sel))
+                    key(".launcher","\ue007")
+                    until(lambda:attr(".launcher","aria-expanded")=="true")
+                    assert attr(".panel","aria-label")=="ChatGPT Enhancer"
+                    bounds=rect(".panel");bounds=bounds.get("value",bounds)
+                    assert bounds["width"]<=m.js("return innerWidth") and bounds["x"]>=0
+                    print("PASS keyboard launcher activation and narrow panel bounds",flush=True)
+                    key(".item:first-child [data-action=more]","\ue007")
+                    until(lambda:attr(".item:first-child [data-action=more]","aria-expanded")=="true")
+                    key(".item:first-child [data-action=delete]","\ue007")
+                    until(lambda:attr("dialog","open") is not None)
+                    assert attr("dialog","aria-labelledby")=="gc-dialog-title"
+                    assert attr("dialog","aria-describedby")=="gc-dialog-text"
+                    key("dialog .row button:first-child","\ue00c")
+                    until(lambda:attr("dialog","open") is None)
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(root,".body > small"))["value"]=="21 prompts"
+                    print("PASS keyboard delete confirmation and Escape cancellation",flush=True)
+                    key(".item:first-child [data-action=more]","\ue007")
+                    until(lambda:attr(".item:first-child [data-action=more]","aria-expanded")=="false")
+                    key("header button","\ue00c")
+                    until(lambda:attr(".launcher","aria-expanded")=="false")
+                    print("PASS keyboard disclosure and panel dismissal",flush=True)
+                    m.call("WebDriver:Navigate",url=url+"project")
+                    until(lambda:m.find("#gc-enhancer-host"))
+                    m.click(m.find("#open-project"))
+                    until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
+                    geometry=m.js("const d=document.querySelector('#project'),e=document.querySelector('#instructions'),c=document.querySelector('.gc-project-character-counter');return {w:innerWidth,h:innerHeight,dw:d.getBoundingClientRect().width,dh:d.getBoundingClientRect().height,ew:e.getBoundingClientRect().width,eh:e.getBoundingClientRect().height,sw:d.scrollWidth,cw:d.clientWidth,resize:getComputedStyle(e).resize,described:e.getAttribute('aria-describedby'),counter:c.id}")
+                    assert geometry["dw"]<=geometry["w"] and geometry["dh"]<=geometry["h"]
+                    assert geometry["sw"]<=geometry["cw"]+2 and geometry["ew"]<=geometry["dw"]
+                    assert geometry["resize"]=="vertical" and geometry["counter"] in geometry["described"].split()
+                    print("PASS narrow native project editor, no horizontal overflow, accessible counter association",flush=True)
+                    m.js("const e=document.querySelector('#instructions');e.value='x'.repeat(7200);e.dispatchEvent(new Event('input',{bubbles:true}));")
+                    assert m.js("return document.querySelector('.gc-project-character-counter [role=status]').textContent")=="Approaching instruction character limit."
+                    m.js("const e=document.querySelector('#instructions');e.value='x'.repeat(8000);e.dispatchEvent(new Event('input',{bubbles:true}));")
+                    assert m.js("return document.querySelector('.gc-project-character-counter [role=status]').textContent")=="Instruction character limit reached."
+                    m.click(m.find("#save"))
+                    assert m.js("return window.saved")==1
+                    print("PASS accessible warning text and native Save at narrow viewport",flush=True)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.backup_qualification:
                     installed=m.call("Addon:Install",path=str(xpi),temporary=True)
                     assert installed.get("value")==ADDON or installed.get("id")==ADDON

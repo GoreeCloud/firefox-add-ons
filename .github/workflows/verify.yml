@@ -31,3 +31,9 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf -- "$work"' EXIT
           python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --backup-qualification --firefox firefox --workdir "$work" dist/chatgpt-enhancer-0.2.10-unsigned.xpi
+      - name: Keyboard and responsive accessibility qualification
+        timeout-minutes: 8
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --accessibility-qualification --firefox firefox --workdir "$work" dist/chatgpt-enhancer-0.2.10-unsigned.xpi
