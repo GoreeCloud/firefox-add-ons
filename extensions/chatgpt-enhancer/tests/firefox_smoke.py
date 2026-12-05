@@ -10,6 +10,7 @@ from pathlib import Path
 import shlex
 import socket
 import socketserver
+import statistics
 import select
 import ssl
 import subprocess
@@ -224,6 +225,84 @@ def native_shortcut(window=None):
     return window
 
 
+def resource_snapshot(proc):
+    """Sample only descendants of the disposable browser process, not owner sessions."""
+    assert proc.poll() is None
+    rows=subprocess.check_output(["ps","-eo","pid=,ppid="],text=True,timeout=5)
+    children={}
+    for line in rows.splitlines():
+        pid,parent=map(int,line.split())
+        children.setdefault(parent,[]).append(pid)
+    pending=[proc.pid];pids=set()
+    while pending:
+        pid=pending.pop()
+        if pid in pids:continue
+        pids.add(pid);pending.extend(children.get(pid,[]))
+    pss=0;ticks={};readable=0
+    for pid in pids:
+        path=Path("/proc")/str(pid)
+        try:
+            stat=(path/"stat").read_text().rsplit(")",1)[1].split()
+            used=int(stat[11])+int(stat[12]);start=int(stat[19])
+            memory=next(line for line in (path/"smaps_rollup").read_text().splitlines() if line.startswith("Pss:"))
+            pss+=int(memory.split()[1]);ticks[(pid,start)]=used;readable+=1
+        except (OSError,StopIteration,ValueError,IndexError):continue
+    assert readable>=2 and readable==len(pids),f"Incomplete isolated process accounting: {readable}/{len(pids)}"
+    return pss,ticks
+
+
+def resource_idle(proc):
+    time.sleep(2)
+    a,ta=resource_snapshot(proc);t=time.monotonic()
+    time.sleep(5)
+    b,tb=resource_snapshot(proc);elapsed=time.monotonic()-t
+    assert ta.keys()==tb.keys(),"Isolated process set changed during idle sample"
+    cpu=100*sum(tb[k]-ta[k] for k in ta)/os.sysconf("SC_CLK_TCK")/elapsed
+    return {"pss_mib":round((a+b)/2048,2),"cpu_pct_one_core":round(cpu,2),"processes":len(ta)}
+
+
+def resource_qualification(m,proc,xpi,url):
+    # Provisional product-specific fixture budgets, declared before measurement.
+    # Not a production ChatGPT benchmark or full battery/network certification.
+    budgets={"compressed_bytes":65536,"uncompressed_bytes":262144,
+             "mount_max_ms":2000,"panel_max_ms":300,
+             "added_pss_mib":128,"added_idle_cpu_pct_one_core":5}
+    print("RESOURCE BUDGETS "+json.dumps(budgets,sort_keys=True),flush=True)
+    with ZipFile(xpi) as z:
+        sizes={"compressed_bytes":xpi.stat().st_size,"uncompressed_bytes":sum(i.file_size for i in z.infolist())}
+    # Same profile and process, before/after installation; warm caches first.
+    for _ in range(3):m.call("WebDriver:Navigate",url=url)
+    assert m.js("return !document.getElementById('gc-enhancer-host')")
+    baseline=resource_idle(proc)
+    print("RESOURCE BASELINE "+json.dumps(baseline,sort_keys=True),flush=True)
+    installed=m.call("Addon:Install",path=str(xpi),temporary=True)
+    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+    mounts=[];panels=[]
+    for _ in range(5):
+        # Navigation timing includes WebDriver and the local synthetic document.
+        t=time.monotonic()
+        m.call("WebDriver:Navigate",url=url)
+        root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+        mounts.append(round((time.monotonic()-t)*1000,1))
+        launcher=m.shadow_find(root,".launcher")
+        t=time.monotonic()
+        m.click(launcher)
+        until(lambda:m.call("WebDriver:GetElementAttribute",id=launcher,name="aria-expanded")["value"]=="true")
+        panels.append(round((time.monotonic()-t)*1000,1))
+        m.click(m.shadow_find(root,"header button"))
+        until(lambda:m.call("WebDriver:GetElementAttribute",id=launcher,name="aria-expanded")["value"]=="false")
+    active=resource_idle(proc)
+    print("RESOURCE ACTIVE "+json.dumps(active,sort_keys=True),flush=True)
+    results={**sizes,"mount_max_ms":max(mounts),"panel_max_ms":max(panels),
+             "added_pss_mib":round(active["pss_mib"]-baseline["pss_mib"],2),
+             "added_idle_cpu_pct_one_core":round(active["cpu_pct_one_core"]-baseline["cpu_pct_one_core"],2)}
+    print("RESOURCE SAMPLES "+json.dumps({"mount_ms":mounts,"panel_ms":panels,"mount_median_ms":statistics.median(mounts),"panel_median_ms":statistics.median(panels)}),flush=True)
+    print("RESOURCE RESULTS "+json.dumps(results,sort_keys=True),flush=True)
+    failed=[k for k,v in budgets.items() if results[k]>v]
+    assert not failed,"Resource fixture budget exceeded: "+", ".join(failed)
+    print("PASS provisional resource fixture budgets",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
@@ -233,6 +312,7 @@ def main():
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
     parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
+    parser.add_argument("--resource-qualification",action="store_true",help="Compare isolated browser baseline to candidate with synthetic fixture and provisional budgets")
     parser.add_argument("--persistent-qualification",action="store_true",help="Verify signed permanent installation and restart with synthetic data only")
     parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")
     parser.add_argument("xpi",type=Path)
@@ -274,6 +354,10 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.resource_qualification:
+                    resource_qualification(m,proc,xpi,url)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.native_shortcut_qualification:
                     result=m.call("Addon:Install",path=str(xpi),temporary=True)
                     assert result.get("value")==ADDON or result.get("id")==ADDON
