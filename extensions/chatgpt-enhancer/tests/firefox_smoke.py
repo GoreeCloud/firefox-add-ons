@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """First-party controlled Firefox smoke; never use a real browser profile."""
 import argparse
+import ctypes as ct
+import os
+import re
 import hashlib
 import json
 from pathlib import Path
@@ -157,6 +160,70 @@ def until(fn):
         if time.monotonic()>end: raise AssertionError("Timed out")
         time.sleep(.2)
 
+def require_private_xvfb():
+    """Reject a native-key test unless the exact private Xvfb server is verified."""
+    auth=Path(os.environ.get("XAUTHORITY",""))
+    display=os.environ.get("DISPLAY","")
+    assert display.startswith(":") and auth.is_file() and auth.parent.name.startswith("xvfb-run."), "Require private xvfb-run display"
+    # Verify the dedicated Xvfb process owns this exact display and authority.
+    # Fail closed if the wrapper/display cannot be identified.
+    display_num=display.split(".")[0]
+    matches=[]
+    for path in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            if path.read_text().strip()!="Xvfb":continue
+            argv=(path.parent/"cmdline").read_bytes().split(b"\0")
+            if display_num.encode() in argv and os.fsencode(auth) in argv and b"-nolisten" in argv and b"tcp" in argv:matches.append(path.parent)
+        except (OSError,ValueError):continue
+    assert len(matches)==1,"Private Xvfb server not verified"
+    assert not os.environ.get("WAYLAND_DISPLAY"), "Wayland display must be unset"
+    assert os.environ.get("GDK_BACKEND")=="x11" and os.environ.get("MOZ_ENABLE_WAYLAND")=="0"
+    return display
+
+
+def native_shortcut(window=None):
+    """Send actual key input only to the verified isolated Xvfb server."""
+    display=require_private_xvfb()
+    x=ct.CDLL("libX11.so.6");t=ct.CDLL("libXtst.so.6")
+    P=ct.c_void_p;W=ct.c_ulong;I=ct.c_int
+    def bind(lib,name,args,restype):
+        f=getattr(lib,name);f.argtypes=args;f.restype=restype;return f
+    open_display=bind(x,"XOpenDisplay",[ct.c_char_p],P)
+    close=bind(x,"XCloseDisplay",[P],I)
+    sync=bind(x,"XSync",[P,I],I)
+    keysym=bind(x,"XKeysymToKeycode",[P,W],ct.c_ubyte)
+    fake=bind(t,"XTestFakeKeyEvent",[P,ct.c_uint,I,W],I)
+    get_focus=bind(x,"XGetInputFocus",[P,ct.POINTER(W),ct.POINTER(I)],I)
+    set_focus=bind(x,"XSetInputFocus",[P,W,I,W],I)
+    raise_window=bind(x,"XRaiseWindow",[P,W],I)
+    conn=open_display(display.encode())
+    assert conn,"Could not open isolated display"
+    try:
+        if window is None:
+            tree=subprocess.run(["xwininfo","-root","-tree"],capture_output=True,text=True,timeout=5,check=True)
+            found=re.findall(r'^\s*(0x[0-9a-f]+) "Isolated fixture[^"]*": \("Navigator" "[^"]+"\)',tree.stdout,re.MULTILINE)
+            assert len(found)==1,"Unique synthetic browser window not identified"
+            window=int(found[0],16)
+        raise_window(conn,window)
+        set_focus(conn,window,1,0)
+        sync(conn,0);time.sleep(.15)
+        focus=W();revert=I()
+        get_focus(conn,ct.byref(focus),ct.byref(revert))
+        assert focus.value==window,"Synthetic window not focused"
+        keys=[keysym(conn,n) for n in (0xffe9,0xffe1,0x67)]
+        assert all(keys),"Unmapped shortcut key"
+        pressed=[]
+        try:
+            for k in keys:
+                assert fake(conn,k,1,0);pressed.append(k)
+            sync(conn,0);time.sleep(.08)
+        finally:
+            for k in reversed(pressed):fake(conn,k,0,0)
+            sync(conn,0)
+    finally:close(conn)
+    return window
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
@@ -165,11 +232,17 @@ def main():
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
+    parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
     parser.add_argument("--persistent-qualification",action="store_true",help="Verify signed permanent installation and restart with synthetic data only")
     parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
     assert args.workdir.is_dir()
+    if args.native_shortcut_qualification:
+        require_private_xvfb()
+        launcher=shlex.split(args.firefox)
+        if Path(launcher[0]).name=="flatpak":
+            assert "--nosocket=wayland" in launcher and "--env=GDK_BACKEND=x11" in launcher and "--env=MOZ_ENABLE_WAYLAND=0" in launcher, "Flatpak must not use the live Wayland socket"
     with tempfile.TemporaryDirectory(prefix="gc-enhancer-fixture-",dir=args.workdir) as temp:
         work=Path(temp);profile=work/"profile";profile.mkdir()
         xpi=work/"candidate.xpi";xpi.write_bytes(args.xpi.read_bytes())
@@ -194,13 +267,49 @@ def main():
                 "browser.download.always_ask_before_handling_new_types":False})
         (profile/"user.js").write_text("\n".join("user_pref("+json.dumps(k)+", "+json.dumps(v)+");" for k,v in prefs.items()))
         with (work/"firefox.log").open("wb") as log:
-            proc=subprocess.Popen(shlex.split(args.firefox)+["--headless","--no-remote","--profile",str(profile),"--marionette","about:blank"],stdout=log,stderr=log,start_new_session=True)
+            proc=subprocess.Popen(shlex.split(args.firefox)+([] if args.native_shortcut_qualification else ["--headless"])+["--no-remote","--profile",str(profile),"--marionette","about:blank"],stdout=log,stderr=log,start_new_session=True)
             m=None
             try:
                 m=Marionette(mp,proc)
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.native_shortcut_qualification:
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    def expanded():
+                        return m.call("WebDriver:GetElementAttribute",id=m.shadow_find(root,".launcher"),name="aria-expanded")["value"]
+                    def handles():
+                        result=m.call("WebDriver:GetWindowHandles")
+                        return result.get("value",result) if isinstance(result,dict) else result
+                    initial=handles()
+                    assert initial and expanded()=="false",f"Unexpected initial tabs={len(initial)} expanded={expanded()}"
+                    print("Initial isolated tab count:",len(initial),flush=True)
+                    m.click(m.find("#prompt-textarea"))
+                    window=native_shortcut()
+                    until(lambda:expanded()=="true")
+                    assert set(handles())==set(initial)
+                    print("PASS actual native Alt+Shift+G opens panel without new tab",flush=True)
+                    native_shortcut(window)
+                    until(lambda:expanded()=="false")
+                    assert set(handles())==set(initial)
+                    print("PASS actual native Alt+Shift+G closes panel",flush=True)
+                    m.call("WebDriver:Navigate",url="about:blank")
+                    native_shortcut(window)
+                    time.sleep(2)
+                    assert set(handles())==set(initial),"Shortcut unexpectedly created a tab with no content receiver"
+                    print("PASS actual off-site native shortcut does not create a tab",flush=True)
+                    m.call("WebDriver:Navigate",url=url)
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.find("#prompt-textarea"))
+                    native_shortcut(window)
+                    until(lambda:expanded()=="true")
+                    assert set(handles())==set(initial)
+                    print("PASS actual native shortcut recovers after returning to fixture",flush=True)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.persistent_qualification:
                     result=m.call("Addon:Install",path=str(xpi),temporary=False)
                     assert result.get("value")==ADDON or result.get("id")==ADDON
