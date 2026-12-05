@@ -146,17 +146,24 @@ test("project editor preference defaults on and honors opt-out",async()=>{
  assert.deepEqual(data[C.PREF],{wide:false,wrap:true,projectEditor:false});
 });
 
-function backgroundFixture(){
+function backgroundFixture({reply=true,noReply=false,fail=false,activeTab={id:7},badgeFails=false}={}){
  const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
- const listeners={},data={};let reads=0,writes=0;
+ const listeners={},data={},calls=[];let reads=0,writes=0;
  const browser={
   runtime:{id:"chatgpt-enhancer@goreecloud.com",onMessage:{addListener(fn){listeners.message=fn;}}},
-  action:{onClicked:{addListener(fn){listeners.action=fn;}}},
+  action:{onClicked:{addListener(fn){listeners.action=fn;}},
+   async setBadgeText(value){calls.push(["badge",structuredClone(value)]);if(badgeFails)throw Error("Closed tab");},
+   async setTitle(value){calls.push(["title",structuredClone(value)]);}},
+  tabs:{
+   async query(){return activeTab?[activeTab]:[];},
+   async sendMessage(id,message,options){calls.push(["message",id,structuredClone(message),structuredClone(options)]);if(fail)throw Error("No receiver");return noReply?undefined:reply;},
+   async create(){calls.push(["unexpected tab creation"]);throw Error("Unexpected tab creation");}
+  },
   commands:{onCommand:{addListener(fn){listeners.command=fn;}}},
   storage:{local:{async get(){reads++;return structuredClone(data);},async set(v){writes++;Object.assign(data,structuredClone(v));}}}
  };
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../background.js"),"utf8"),{browser,GCEnhancer:C,URL});
- return {message:listeners.message,data,counts:()=>({reads,writes})};
+ return {message:listeners.message,action:listeners.action,command:listeners.command,calls,data,counts:()=>({reads,writes})};
 }
 const trustedSender={id:"chatgpt-enhancer@goreecloud.com",frameId:0,url:"https://chatgpt.com/c/fixture"};
 test("background rejects foreign IDs, frames, origins and malformed senders before storage access",async()=>{
@@ -204,4 +211,30 @@ test("backup cap measures UTF-8 bytes and storage-write failure does not poison 
  assert.deepEqual(data,{});
  await write({kind:"create",prompt:{id:"ok",title:"Recovered",body:"Stored"}});
  assert.ok(data.new.some(p=>p.id==="ok"));assert.ok(!data.new.some(p=>p.id==="failed"));
+});
+
+test("shortcut and toolbar acknowledge only top-frame delivery and clear badge on success",async()=>{
+ const b=backgroundFixture();
+ await b.command("toggle-library");
+ await b.action({id:9});
+ assert.deepEqual(b.calls,[
+  ["message",7,{type:"gc-toggle-library"},{frameId:0}],
+  ["badge",{tabId:7,text:""}],["title",{tabId:7,title:"ChatGPT Enhancer"}],
+  ["message",9,{type:"gc-toggle-library"},{frameId:0}],
+  ["badge",{tabId:9,text:""}],["title",{tabId:9,title:"ChatGPT Enhancer"}]
+ ]);
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
+});
+test("shortcut failure is visible and never opens duplicate tabs",async()=>{
+ for(const options of [{fail:true},{noReply:true},{reply:false},{reply:null},{reply:0}]){
+  const b=backgroundFixture(options);await b.command("toggle-library");
+  assert.equal(b.calls.length,3);
+  assert.deepEqual(b.calls[1],["badge",{tabId:7,text:"!"}]);
+  assert.match(b.calls[2][1].title,/check site access, then refresh/);
+  assert.deepEqual(b.counts(),{reads:0,writes:0});
+ }
+});
+test("shortcut handles missing or closed tab and unrelated commands",async()=>{
+ const b=backgroundFixture({activeTab:null});await b.command("toggle-library");await b.action({});await b.command("unrelated");assert.deepEqual(b.calls,[]);
+ const closed=backgroundFixture({fail:true,badgeFails:true});await closed.command("toggle-library");assert.equal(closed.calls.length,2);
 });

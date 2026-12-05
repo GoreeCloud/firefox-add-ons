@@ -1,8 +1,20 @@
 /* SPDX-License-Identifier: MIT */
+// Do not open unsolicited tabs when a restored page or revoked site access
+// leaves no receiver. Require a positive response from the top-frame UI.
 async function toggle(tab) {
   if (!tab || tab.id == null) return;
-  try { await browser.tabs.sendMessage(tab.id, {type:"gc-toggle-library"}); }
-  catch { await browser.tabs.create({url:"https://chatgpt.com/"}); }
+  let acknowledged=false;
+  try {
+    acknowledged=(await browser.tabs.sendMessage(tab.id,{type:"gc-toggle-library"},{frameId:0}))===true;
+  } catch {
+    // No private page URLs or browser error details are retained.
+  }
+  try {
+    await browser.action.setBadgeText({tabId:tab.id,text:acknowledged?"":"!"});
+    await browser.action.setTitle({tabId:tab.id,title:acknowledged?"ChatGPT Enhancer":"ChatGPT Enhancer unavailable — open chatgpt.com, check site access, then refresh"});
+  } catch {
+    // The user may have closed or navigated the tab.
+  }
 }
 browser.action.onClicked.addListener(toggle);
 browser.commands.onCommand.addListener(async name=>{

@@ -49,3 +49,6 @@ Default-on with the expanded editor: local UTF-16 code-unit count, matching nati
 
 ## Official Prompt Mark (0.2.12)
 Founder approved December 5, 2026. Exact revision-pinned central SVG (brand-assets PR #57, head d957cb29c3ca6d2896e2b0f437ed3f7a8826da19) supplies toolbar and add-on manager icons. Approved candidate and master render pixel-identically at 16/32/48/64/128 px. Inherited MIT glyph notice packaged; composite artwork rights remain separately governed. No change to permissions, storage, site behavior or launcher. See icons/PROVENANCE.txt. Native toolbar, live Zen and signing remain separate qualification gates.
+
+## Shortcut delivery (0.2.13 maintenance candidate)
+The toolbar and Alt+Shift+G operate on the current ChatGPT page. If the top-frame content script does not acknowledge the command, the toolbar shows an exclamation mark and guidance to check site access and refresh. It no longer silently creates another ChatGPT tab. Open ChatGPT manually when on another website. No new permissions or storage changes. Signed 0.2.12 remains the rollback; 0.2.13 requires fresh qualification and signing before installation.
