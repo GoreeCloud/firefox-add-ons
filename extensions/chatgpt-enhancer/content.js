@@ -4,8 +4,13 @@
 if(document.getElementById("gc-enhancer-host"))return;
 const C=globalThis.GCEnhancer, KEY="gcPromptsV1", PREF="gcPreferencesV1";
 let data=await browser.storage.local.get([KEY,PREF,C.LEGACY]);
-let prompts=C.fromStorage(data,KEY);
-let prefs={wide:false,wrap:false,...data[PREF]}, view="library", selected=null, using=false, priorFocus=null;
+let prompts=C.fromStorage(data,KEY), startupWarning="";
+try{
+ const init=await browser.runtime.sendMessage({type:"gc-library-mutate",op:{kind:"initialize"}});
+ if(!init?.ok)throw Error(init?.error||"Starter upgrade failed");
+ prompts=C.library(init.prompts);
+}catch(e){startupWarning=e.message||"Starter upgrade failed";}
+let prefs=C.preferences(data[PREF]), view="library", selected=null, using=false, priorFocus=null;
 let libraryQuery="", libraryTag="", libraryFavorites=false, libraryFolder="all";
 
 const host=document.createElement("div");host.id="gc-enhancer-host";document.documentElement.append(host);
@@ -27,7 +32,7 @@ const btn=(txt,fn,cls)=>{const b=el("button",txt,cls);b.type="button";b.addEvent
 const launch=btn("Prompts",toggle,"launcher");launch.setAttribute("aria-label","Open ChatGPT Enhancer");shadow.append(launch);
 const panel=el("section",null,"panel");panel.hidden=true;panel.setAttribute("role","region");panel.setAttribute("aria-label","ChatGPT Enhancer");shadow.append(panel);
 const header=el("header"), heading=el("div");heading.append(el("h2","ChatGPT Enhancer"),el("small","GoreeCloud · Local workspace"));header.append(heading,btn("Close",toggle));panel.append(header);
-const nav=el("nav"), body=el("div",null,"body"), feedback=el("div","Stored on this device · Alt+Shift+G","status");feedback.setAttribute("role","status");
+const nav=el("nav"), body=el("div",null,"body"), feedback=el("div","Stored on this device · Alt+Shift+G","status");feedback.setAttribute("role","status");if(startupWarning)feedback.textContent=startupWarning;
 const tabs=[["library","Prompts"],["chat","Chat tools"],["settings","Settings"]];
 for(const [key,title] of tabs){const b=btn(title,()=>{view=key;selected=null;using=false;render();});b.dataset.view=key;nav.append(b);}
 panel.append(nav,body,feedback);
@@ -40,7 +45,7 @@ async function persist(op){
  if(!result?.ok)throw Error(result?.error||"Library write failed");
  prompts=C.library(result.prompts);
 }
-browser.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if(changes[KEY]){prompts=changes[KEY].newValue===undefined?C.fromStorage({[C.LEGACY]:data[C.LEGACY]},KEY):C.library(changes[KEY].newValue);if(!panel.hidden&&view==="library"&&!selected&&!using)render();}if(changes[PREF]){prefs={wide:false,wrap:false,...changes[PREF].newValue};applyPrefs();}});
+browser.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if(changes[KEY]){prompts=changes[KEY].newValue===undefined?C.fromStorage({[C.LEGACY]:data[C.LEGACY]},KEY):C.library(changes[KEY].newValue);if(!panel.hidden&&view==="library"&&!selected&&!using)render();}if(changes[PREF]){prefs=C.preferences(changes[PREF].newValue);applyPrefs();}});
 function applyPrefs(){document.documentElement.classList.toggle("gc-wide",prefs.wide);document.documentElement.classList.toggle("gc-wrap",prefs.wrap);}
 applyPrefs();
 function field(label,value="",multi=false){const l=el("label",label),i=el(multi?"textarea":"input");i.value=value;l.append(i);return [l,i];}
@@ -70,6 +75,6 @@ function messages(){return [...document.querySelectorAll("main [data-message-aut
 function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=el("a");a.href=url;a.download=name;shadow.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function chatTools(){const actions=el("div",null,"stack");actions.append(btn("Copy last loaded response",()=>{const m=messages().filter(n=>n.dataset.messageAuthorRole==="assistant").at(-1);if(!m)throw Error("No loaded assistant response");return copy(m.innerText);}),btn("Download loaded conversation (.txt)",()=>{const m=messages();if(!m.length)throw Error("No loaded messages");download("chatgpt-conversation.txt",m.map(n=>n.dataset.messageAuthorRole.toUpperCase()+"\n"+n.innerText).join("\n\n"),"text/plain");status("Export requested");}),btn("Focus composer",()=>{const c=composer();if(!c)throw Error("Composer unavailable");toggle(false);c.focus();}));
  const s=searchBox("Search loaded conversation"), list=el("div",null,"stack");body.append(actions,el("h3","Conversation outline"),s,list);const draw=()=>{list.replaceChildren();const q=s.value.trim().toLowerCase();const m=messages().filter(n=>q?n.innerText.toLowerCase().includes(q):n.dataset.messageAuthorRole==="user");if(!m.length)list.append(el("p","No matching loaded messages","empty"));for(const n of m){list.append(btn((n.dataset.messageAuthorRole==="user"?"You: ":"Assistant: ")+n.innerText.slice(0,140),()=>{toggle();n.scrollIntoView({block:"center",behavior:"instant"});},"full"));}};s.addEventListener("input",draw);draw();}
-function settings(){body.append(el("h3","Reading preferences"));for(const [key,label] of [["wide","Wide conversation (best effort)"],["wrap","Wrap long code lines"]]){const l=el("label",label+" "),i=el("input");i.type="checkbox";i.checked=!!prefs[key];l.append(i);i.addEventListener("change",async()=>{try{prefs[key]=i.checked;await browser.storage.local.set({[PREF]:prefs});applyPrefs();}catch(e){status("Setting could not be saved");}});body.append(l);}
+function settings(){body.append(el("h3","Reading preferences"));for(const [key,label] of [["wide","Wide conversation (best effort)"],["wrap","Wrap long code lines"]]){const l=el("label",label+" "),i=el("input");i.type="checkbox";i.checked=!!prefs[key];l.append(i);i.addEventListener("change",async()=>{try{const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op:{kind:"preference",key,value:i.checked}});if(!result?.ok)throw Error(result?.error||"Preference write failed");prefs=C.preferences(result.prefs);applyPrefs();}catch(e){i.checked=!!prefs[key];status("Setting could not be saved");}});body.append(l);}
  body.append(el("h3","Library backup"),btn("Export prompts",()=>{download("goreecloud-prompts.json",C.backup(prompts),"application/json");status("Backup export requested");}));const file=el("input");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Choose current or legacy prompt library backup");body.append(file,btn("Merge backup (keep existing)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());if(confirm("Merge "+next.length+" prompts? Existing prompts are retained; conflicting IDs get new IDs.")){await persist({kind:"merge",prompts:next});status("Library merged");}}),btn("Replace library from backup (current or legacy)",async()=>{const f=file.files[0];if(!f)throw Error("Choose a backup file");if(f.size>1024*1024)throw Error("Backup exceeds 1 MiB");const next=C.parseBackup(await f.text());const expected=prompts.slice();if(confirm("Replace the local library with "+next.length+" prompts?")){await persist({kind:"replace",expected,prompts:next});status("Library imported");}}),el("h3","Privacy & scope"),el("p","Prompts and settings remain in Firefox local extension storage. Chat tools read loaded messages only when opened. Nothing is sent by this extension. Inserting a prompt never submits it. Exported files are not encrypted. Legacy snippets are available when no new library exists; older drafts and preferences are not imported or deleted. Independent extension; not affiliated with OpenAI."));}
 })();

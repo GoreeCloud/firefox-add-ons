@@ -1,7 +1,7 @@
 const {test}=require("node:test"), assert=require("node:assert/strict"), C=require("../core.js");
-test("starter library is valid",()=>{assert.equal(C.starters.length,6);C.starters.forEach(p=>assert.deepEqual(C.normalize(p),p));});
+test("starter library is valid",()=>{assert.equal(C.starters.length,21);C.starters.forEach(p=>assert.deepEqual(C.normalize(p),p));});
 test("variables deduplicate and render literally",()=>{assert.deepEqual(C.variables("{{topic}} {{topic}} {{other}}"),["topic","other"]);assert.equal(C.fill("{{topic}} {{other}}",{topic:"$& <script>"}),"$& <script> {{other}}");});
-test("search includes tags and favorites",()=>{assert.equal(C.filter(C.starters,"research","",false).length,1);assert.equal(C.filter(C.starters,"","",true).length,0);});
+test("search includes tags and favorites",()=>{assert.equal(C.filter(C.starters,"","Research",false).length,1);assert.equal(C.filter(C.starters,"","",true).length,0);});
 test("backup roundtrip and duplicate IDs",()=>{assert.deepEqual(C.parseBackup(C.backup(C.starters)),C.starters);assert.notEqual(C.parseBackup(C.backup([C.starters[0],C.starters[0]]))[1].id,C.starters[0].id);});
 test("rejects malformed and oversize data",()=>{assert.throws(()=>C.parseBackup('{"version":1,"prompts":[]}'));assert.throws(()=>C.parseBackup("x".repeat(1048577)));assert.throws(()=>C.normalize({title:"",body:"test"}));assert.throws(()=>C.normalize({title:"x",body:"x".repeat(20001)}));});
 
@@ -52,7 +52,7 @@ test("first mutation retains legacy prompts and never overwrites legacy keys",as
  const storage={async get(){return structuredClone(data)},async set(v){Object.assign(data,structuredClone(v))}};
  const write=C.writer(storage,"new");
  await write({kind:"create",prompt:{id:"fresh",title:"Fresh",body:"New prompt"}});
- assert.equal(data.new.length,2);
+ assert.equal(data.new.length,2+C.starters.length);
  assert.equal(data.new[1].body,"Legacy body");
  assert.deepEqual(data[C.LEGACY],original[C.LEGACY]);
  assert.deepEqual(data["gcce.drafts.v1"],original["gcce.drafts.v1"]);
@@ -84,11 +84,55 @@ test("merge preserves existing items, skips identical IDs, remaps conflicting ID
 test("nested folder paths normalize, group descendants and roundtrip",()=>{
  const a=C.normalize({...C.starters[0],folder:" Work / Reviews "});
  const b=C.normalize({...C.starters[1],folder:"Work/Design"});
- const c=C.starters[2];
+ const c=C.normalize({...C.starters[2],folder:""});
  assert.equal(a.folder,"Work/Reviews");
  assert.deepEqual(C.folders([a,b,c]),["Work","Work/Design","Work/Reviews"]);
  assert.equal(C.filter([a,b,c],"","",false,"Work").length,2);
  assert.deepEqual(C.filter([a,b,c],"","",false,""),[c]);
  assert.deepEqual(C.parseBackup(C.backup([a,b,c])),[a,b,c]);
  for(const path of ["../Work","Work//Design","Work/","a/b/c/d/e/f/g","bad\u0000path"])assert.throws(()=>C.folderPath(path));
+});
+
+test("reading defaults enable both while preserving explicit opt-outs",()=>{
+ assert.deepEqual(C.preferences(undefined),{wide:true,wrap:true});
+ assert.deepEqual(C.preferences({wide:false}),{wide:false,wrap:true});
+ assert.deepEqual(C.preferences({wide:true,wrap:false}),{wide:true,wrap:false});
+});
+test("one-time starter migration removes exact retired defaults and preserves modified and custom prompts",()=>{
+ const edited={...C.retiredStarters[1],body:"My custom writing prompt"};
+ const custom=C.normalize({id:"mine",title:"My prompt",body:"Private custom text"});
+ const pinned={...C.retiredStarters[2],pinned:true};
+ const data={key:[C.retiredStarters[0],edited,pinned,custom]};
+ const snapshot=structuredClone(data);
+ const next=C.upgradeCatalog(data,"key");
+ assert.equal(next.length,3+C.starters.length);
+ assert.ok(!next.some(p=>p.id===C.retiredStarters[0].id));
+ assert.deepEqual(next.slice(0,3),[edited,pinned,custom]);
+ assert.deepEqual(data,snapshot);
+ assert.equal(C.upgradeCatalog({key:[],[C.STARTER_REV]:true},"key").length,0);
+ assert.equal(C.upgradeCatalog({key:[]},"key").length,C.starters.length);
+});
+test("serialized initialization persists once; deleted new defaults never reappear",async()=>{
+ const data={key:[C.retiredStarters[0]]};let writes=0;
+ const storage={async get(){return structuredClone(data)},async set(v){writes++;Object.assign(data,structuredClone(v))}};
+ const write=C.writer(storage,"key");
+ const [a,b]=await Promise.all([write({kind:"initialize"}),write({kind:"initialize"})]);
+ assert.deepEqual(a,b);assert.equal(writes,1);
+ await write({kind:"delete",expected:a[0]});
+ assert.equal((await write({kind:"initialize"})).length,C.starters.length-1);
+ assert.ok(!data.key.some(p=>p.id===a[0].id));
+ assert.equal(writes,2);
+});
+test("concurrent independent preference changes preserve both explicit values",async()=>{
+ const data={};const storage={async get(){return structuredClone(data)},async set(v){Object.assign(data,structuredClone(v))}};
+ const write=C.writer(storage,"key");
+ await Promise.all([write({kind:"preference",key:"wide",value:false}),write({kind:"preference",key:"wrap",value:false})]);
+ assert.deepEqual(data[C.PREF],{wide:false,wrap:false});assert.equal(data.key,undefined);
+ await assert.rejects(write({kind:"preference",key:"other",value:true}));
+});
+test("over-capacity starter migration fails without modifying stored library",async()=>{
+ const data={key:Array.from({length:500},(_,i)=>C.normalize({id:"custom-"+i,title:"Custom",body:"Keep"}))};
+ let wrote=false;const write=C.writer({async get(){return data},async set(){wrote=true}},"key");
+ await assert.rejects(write({kind:"initialize"}),/limit/);
+ assert.equal(wrote,false);assert.equal(data.key.length,500);
 });

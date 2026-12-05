@@ -125,6 +125,7 @@ def main():
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
     parser.add_argument("--workdir",type=Path,required=True,help="Existing private directory accessible to Firefox")
     parser.add_argument("--upgrade",action="store_true",help="Seed historical storage with a synthetic same-ID predecessor")
+    parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("xpi",type=Path)
     args=parser.parse_args()
     assert args.workdir.is_dir()
@@ -152,6 +153,55 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.catalog_predecessor:
+                    prev=work/"previous.xpi";prev.write_bytes(args.catalog_predecessor.read_bytes())
+                    installed=m.call("Addon:Install",path=str(prev),temporary=True)
+                    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(r,".launcher"))
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="6 prompts"
+                    m.click(m.shadow_find(r,".item .row:last-child button:nth-child(2)"))
+                    field=m.shadow_find(r,".body label input")
+                    m.call("WebDriver:ElementClear",id=field)
+                    m.call("WebDriver:ElementSendKeys",id=field,text="Customized original")
+                    m.click(m.shadow_find(r,".body button.primary"))
+                    until(lambda:"Customized original" in m.call("WebDriver:GetElementText",id=m.shadow_find(r,".item strong"))["value"])
+                    m.click(m.shadow_find(r,".toolbar button.primary"))
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(r,".body label input"),text="Owner custom prompt")
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(r,".body textarea"),text="Synthetic custom body")
+                    m.click(m.shadow_find(r,".body button.primary"))
+                    until(lambda:"Owner custom prompt" in m.call("WebDriver:GetElementText",id=m.shadow_find(r,".item strong"))["value"])
+                    print("PASS actual 0.2.4 predecessor with edited and custom prompts",flush=True)
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    m.call("WebDriver:Navigate",url=url)
+                    r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(r,".launcher"))
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="23 prompts"
+                    elements=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=r,using="css selector",value=".item strong")
+                    if isinstance(elements,dict):elements=elements["value"]
+                    titles=[m.call("WebDriver:GetElementText",id=e[ELEMENT])["value"] for e in elements]
+                    assert "Owner custom prompt" in titles and "Customized original" in titles and "Continue with advanced autonomy" in titles
+                    assert not any(t in titles for t in ["Improve writing","Code review","Project plan","Research brief","Summarize"])
+                    print("PASS catalog migration: 21 new + two preserved, five unmodified old removed",flush=True)
+                    assert m.js("return document.documentElement.classList.contains('gc-wide') && document.documentElement.classList.contains('gc-wrap')")
+                    m.click(m.shadow_find(r,'nav button[data-view="settings"]'))
+                    for n in (1,2):
+                        field=m.shadow_find(r,f".body label:nth-of-type({n}) input")
+                        assert m.call("WebDriver:IsElementSelected",id=field)["value"]
+                    print("PASS both reading settings checked and applied",flush=True)
+                    field=m.shadow_find(r,".body label:nth-of-type(1) input")
+                    m.click(field)
+                    until(lambda:m.js("return !document.documentElement.classList.contains('gc-wide')"))
+                    m.call("WebDriver:Refresh")
+                    r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.shadow_find(r,".launcher"))
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="23 prompts"
+                    assert m.js("return !document.documentElement.classList.contains('gc-wide') && document.documentElement.classList.contains('gc-wrap')")
+                    print("PASS explicit reading opt-out and one-time catalog persist",flush=True)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.upgrade:
                     legacy=work/"synthetic-legacy.xpi"
                     manifest={"manifest_version":3,"name":"Synthetic historical schema fixture","version":"0.1.3","permissions":["storage"],"browser_specific_settings":{"gecko":{"id":ADDON}},"content_scripts":[{"matches":["https://chatgpt.com/*"],"js":["seed.js"]}]}
@@ -185,13 +235,20 @@ def main():
                 m.click(m.shadow_find(root,".launcher"))
                 assert m.shadow_find(root,".panel")
                 print("PASS launcher opens panel",flush=True)
+                assert m.js("return document.documentElement.classList.contains('gc-wide') && document.documentElement.classList.contains('gc-wrap')")
+                m.click(m.shadow_find(root,'nav button[data-view="settings"]'))
+                for n in (1,2):
+                    field=m.shadow_find(root,f".body label:nth-of-type({n}) input")
+                    assert m.call("WebDriver:IsElementSelected",id=field)["value"]
+                m.click(m.shadow_find(root,'nav button[data-view="library"]'))
+                print("PASS both reading preferences enabled by default",flush=True)
                 if args.upgrade:
                     assert "Explain legacy" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
                     print("PASS actual temporary upgrade reads historical snippet",flush=True)
                 # Select first starter or legacy prompt, open preview and insert without submitting.
                 m.click(m.shadow_find(root,".item .row:last-child button"))
                 m.click(m.shadow_find(root,".body button.primary"))
-                assert "Explain" in m.js("return document.querySelector('#prompt-textarea').value")
+                assert ("Explain" if args.upgrade else "Continue with advanced autonomy") in m.js("return document.querySelector('#prompt-textarea').value")
                 assert m.js("return window.sent") == 0
                 print("PASS composer insertion without sending",flush=True)
                 m.click(m.shadow_find(root,".launcher"))

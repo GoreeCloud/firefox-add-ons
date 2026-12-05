@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const MAX = 500, LIMIT = 20000, LEGACY = "gcce.settings.v1";
-  const starters = [
+  const retiredStarters = [
     ["Explain clearly", "Learning", "Explain {{topic}} in plain language. Give an example, then check my understanding."],
     ["Improve writing", "Writing", "Improve the clarity and flow of this text without changing its meaning:\n{{text}}"],
     ["Code review", "Development", "Review this {{language}} code for correctness, security, and maintainability. Prioritize findings and suggest tests.\n{{code}}"],
@@ -10,6 +10,31 @@
     ["Research brief", "Research", "Research {{topic}}. Distinguish verified facts, assumptions, and unknowns. Cite reliable sources when available."],
     ["Summarize", "Productivity", "Summarize {{text}} into key points, decisions, and next actions."]
   ].map(([title, tags, body], i) => ({id:"starter-"+i,title,tags:[tags],body,favorite:false,pinned:false,folder:""}));
+  const starters = [
+    ["continue-autonomous", "Continue with advanced autonomy", "Operations/Execution", "Autonomy", "Continue with advanced autonomy. Inspect current verified state, resolve blockers, prioritize by impact and risk, execute independent work in parallel where supported, validate results, synchronize relevant records, and report evidence, limitations, and next priorities. Do not bypass approvals or security boundaries."],
+    ["continue-parallel", "Continue intelligently in parallel", "Operations/Execution", "Autonomy", "Continue intelligently in parallel, maximizing safe concurrent execution and overall progress. Reuse working systems, verify dependencies, finish actionable priorities, and synchronize only verified changes."],
+    ["implement-features", "Implement more features", "Development/Implementation", "Development", "Implement the next high-value features and capabilities for the current GoreeCloud project. Inspect existing code, docs, tasks and tests first; preserve compatibility, integrate MIPS appropriately, test and document the changes."],
+    ["native-app", "Build a native GoreeCloud application", "Development/Architecture", "Development", "Design and implement {{application}} in its authorized repository {{repository}}. Audit relevant open-source alternatives and licenses; reuse verified components, define architecture, data ownership, privacy, security, interoperability, recovery and acceptance gates. Use the approved native stack and GoreeCloud UI."],
+    ["audit-code", "Audit code and dependencies", "Development/Quality", "Audit", "Audit the relevant source, dependencies, permissions and provenance for correctness, security, privacy, performance, accessibility and maintainability. Prioritize evidence-backed findings, safely fix actionable issues, add regression tests and document unresolved risks."],
+    ["fix-blockers", "Fix blockers", "Development/Quality", "Debugging", "Investigate remaining blockers using current logs, tests, code and documentation. Reproduce each failure, identify root causes, implement scoped fixes, retest and record verified outcomes. Avoid unrelated changes or speculative success claims."],
+    ["premium-ui", "Implement premium GoreeCloud UI", "Design/Interface", "Design", "Review the current interface against the authoritative GoreeCloud UI design language. Reuse verified tokens and components, remove generic card-heavy layouts, consolidate unnecessary text and spacing, improve responsiveness and accessibility, and validate actual implementation fidelity."],
+    ["accessibility", "Audit accessibility and polish", "Design/Quality", "Design", "Audit keyboard navigation, focus, contrast, text scaling, responsive layouts, touch targets, screen-reader semantics and reduced motion. Implement and test practical fixes without unnecessary redesign."],
+    ["document", "Document and synchronize", "Documentation/Standards", "Documentation", "Update the relevant authoritative GoreeCloud OpenCloud documents with verified new or corrected information. Reuse existing records, preserve revisions, verify readback and synchronize relevant GitHub, Vikunja and Plane records without exposing private information."],
+    ["cli-registry", "Register verified CLI commands", "Documentation/CLI", "Documentation", "Review the GoreeCloud CLI registry before execution. Verify host, version, syntax, permissions and risk; document sanitized commands, purpose, non-secret authentication, results, troubleshooting and rollback in the appropriate existing registry. Read back changes and avoid duplicates."],
+    ["github-pr", "Prepare and validate a GitHub PR", "Development/GitHub", "GitHub", "Inspect the authorized repository, branch, history, issues, pull requests and workflows. Implement the scoped change on a suitable branch, run required checks, review the diff for secrets and licensing, push using the approved identity, update the PR and confirm CI evidence."],
+    ["linux-audit", "Audit Linux system health", "Infrastructure/Linux", "Linux", "Inspect the authorized Linux host, available RAM/storage, services, package state and logs. Prioritize safe, evidence-backed fixes, protect production and user data, verify dependencies and document rollback. Do not remove active workloads or bypass privilege controls."],
+    ["deploy", "Deploy using GoreeCloud Containers", "Infrastructure/Deployment", "Containers", "Inspect the authorized host and existing deployment. Prefer GoreeCloud Containers for testing and releases; verify resource capacity, required configuration, permissions, secrets, domains, health checks and rollback. Track missing platform capabilities and test before any production cutover."],
+    ["security", "Wardveil security audit", "Security/Wardveil", "Security", "Perform a scoped Wardveil cybersecurity review: inspect dependencies, configurations, permissions, exposed services, vulnerabilities, suspicious code and logs. Protect secrets, respect GoreeShield privacy controls, prioritize verified risks, remediate safely and retest."],
+    ["privacy", "GoreeShield privacy review", "Security/GoreeShield", "Privacy", "Review {{application}} for data minimization, consent, retention, tracking, access, transparency, export and deletion. Keep privacy governance distinct from Wardveil cybersecurity. Implement verified privacy improvements and record remaining tradeoffs."],
+    ["mesh", "Integrate through GoreeCloud Mesh", "Infrastructure/Integration", "Integration", "Inspect existing integrations and MIPS requirements. Design and implement scoped interoperability through GoreeCloud Mesh with GoreeCloud Identity, GoreeShield and Wardveil controls. Verify authentication, failure handling, data contracts and recovery without duplicating working systems."],
+    ["research", "Research open-source alternatives", "Planning/Research", "Research", "Research modern open-source alternatives to {{application}}. Compare features, architecture, licenses, maintenance, security, privacy and interoperability using authoritative evidence. Identify reusable components and a realistic implementation path without copying unverified code."],
+    ["plan", "Plan next project priorities", "Planning/Projects", "Planning", "Review the authoritative project documents, GitHub, relevant Vikunja and Plane records, and verified current state. Prioritize actionable work by urgency, dependencies, impact and risk. Define acceptance tests and execute safe next steps within the current interaction."],
+    ["stabilize", "Stabilize next release", "Release/Qualification", "Release", "Freeze unnecessary feature expansion. Identify and finish remaining acceptance blockers, run unit, integration, runtime, migration, accessibility, security and recovery checks as relevant, verify reproducible artifacts and update release evidence. Do not designate Stable without meeting required gates."],
+    ["release", "Prepare official signed release", "Release/Distribution", "Release", "Review the verified release gates, version, provenance, licenses, package integrity and signing requirements. Qualify upgrades, restart, recovery and installation on authorized targets. Publish only when required approvals and evidence are satisfied; retain rollback artifacts and synchronize documentation."],
+    ["recovery", "Verify backups and recovery", "Infrastructure/Recovery", "Recovery", "Inspect relevant backups, retention and integrity. Perform an isolated restore with least privilege and independently verify restored data and application behavior. Preserve production, report evidence and gaps, and document the recovery procedure."],
+  ].map(([id,title,folder,tag,body])=>({id:"gc-"+id,title,folder,tags:[tag],body,favorite:false,pinned:false}));
+  const STARTER_REV="gcStarterCatalogV2", PREF="gcPreferencesV1";
+  function preferences(raw){return {wide:typeof raw?.wide==="boolean"?raw.wide:true,wrap:typeof raw?.wrap==="boolean"?raw.wrap:true};}
   function folderPath(value){
     if(value===undefined||value==="")return "";
     if(typeof value!=="string"||value.length>240)throw Error("Invalid folder path");
@@ -128,19 +153,36 @@
     backup(next);
     return next;
   }
+  function upgradeCatalog(data,key){
+    const items=fromStorage(data,key);
+    if(data[STARTER_REV]===true)return items;
+    const old=new Map(retiredStarters.map(p=>[p.id,JSON.stringify(normalize(p))]));
+    const keep=items.filter(p=>old.get(p.id)!==JSON.stringify(p));
+    const ids=new Set(keep.map(p=>p.id));
+    const next=[...keep,...starters.filter(p=>!ids.has(p.id)).map(p=>({...p,tags:[...p.tags]}))];
+    if(next.length>MAX)throw Error("Starter upgrade exceeds library limit; export and reduce library before retrying");
+    backup(next);return next;
+  }
   function writer(storage,key){
     let queue=Promise.resolve();
     return op=>{
       const result=queue.then(async()=>{
-        const data=await storage.get([key,LEGACY]);
-        const next=mutate(fromStorage(data,key),op);
-        await storage.set({[key]:next});
+        const data=await storage.get([key,LEGACY,STARTER_REV,PREF]);
+        if(op?.kind==="preference"){
+          if(!["wide","wrap"].includes(op.key)||typeof op.value!=="boolean")throw Error("Invalid preference");
+          const prefs={...preferences(data[PREF]),[op.key]:op.value};
+          await storage.set({[PREF]:prefs});return prefs;
+        }
+        const items=upgradeCatalog(data,key);
+        if(op?.kind==="initialize"&&data[STARTER_REV]===true)return items;
+        const next=op?.kind==="initialize"?items:mutate(items,op);
+        await storage.set({[key]:next,[STARTER_REV]:true});
         return next;
       });
       queue=result.catch(()=>{});
       return result;
     };
   }
-  const api={MAX,LIMIT,LEGACY,starters,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
+  const api={MAX,LIMIT,LEGACY,STARTER_REV,PREF,retiredStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);

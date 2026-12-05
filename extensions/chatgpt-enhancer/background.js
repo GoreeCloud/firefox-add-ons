@@ -16,5 +16,5 @@ browser.runtime.onMessage.addListener((message,sender)=>{
   let allowed=false;
   try{allowed=sender.id===browser.runtime.id&&sender.frameId===0&&new URL(sender.url).origin==="https://chatgpt.com";}catch{}
   if(!allowed)return Promise.resolve({ok:false,error:"Unauthorized library request"});
-  return writeLibrary(message.op).then(prompts=>({ok:true,prompts}),error=>({ok:false,error:error.message||"Library write failed"}));
+  return writeLibrary(message.op).then(value=>message.op?.kind==="preference"?({ok:true,prefs:value}):({ok:true,prompts:value}),error=>({ok:false,error:error.message||"Library write failed"}));
 });
