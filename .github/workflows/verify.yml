@@ -37,3 +37,10 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf -- "$work"' EXIT
           python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --accessibility-qualification --firefox firefox --workdir "$work" "dist/chatgpt-enhancer-$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')-unsigned.xpi"
+
+      - name: Full controlled Firefox upgrade regression
+        timeout-minutes: 8
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --upgrade --firefox firefox --workdir "$work" "dist/chatgpt-enhancer-$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')-unsigned.xpi"

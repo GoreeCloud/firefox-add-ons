@@ -242,6 +242,32 @@ def main():
                     key("header button","\ue00c")
                     until(lambda:attr(".launcher","aria-expanded")=="false")
                     print("PASS keyboard disclosure and panel dismissal",flush=True)
+                    # Reopen and verify action focus using actual untargeted keyboard input.
+                    key(".launcher","\ue007")
+                    def enter_current():
+                        m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue007"},{"type":"keyUp","value":"\ue007"}]}])
+                    def count_is(n):
+                        return m.call("WebDriver:GetElementText",id=m.shadow_find(root,".body > small"))["value"]==f"{n} prompts"
+                    key(".item:first-child [data-action=more]","\ue007")
+                    key(".item:first-child [data-action=pin]","\ue007")
+                    until(lambda:"Pinned" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item:first-child strong"))["value"])
+                    enter_current()
+                    until(lambda:"Pinned" not in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item:first-child strong"))["value"])
+                    print("PASS pin/unpin retains action focus",flush=True)
+                    key(".item:first-child [data-action=duplicate]","\ue007")
+                    until(lambda:count_is(22))
+                    enter_current()
+                    until(lambda:count_is(23))
+                    print("PASS duplicate retains action focus",flush=True)
+                    key(".item:first-child [data-action=delete]","\ue007")
+                    until(lambda:attr("dialog","open") is not None)
+                    key("dialog .row button:last-child","\ue007")
+                    until(lambda:count_is(22))
+                    m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"z"},{"type":"keyUp","value":"z"}]}])
+                    value=m.call("WebDriver:GetElementProperty",id=m.shadow_find(root,'input[data-focus="search"]'),name="value")["value"]
+                    assert value=="z",value
+                    print("PASS deletion returns focus to library search",flush=True)
+
                     m.call("WebDriver:Navigate",url=url+"project")
                     until(lambda:m.find("#gc-enhancer-host"))
                     m.click(m.find("#open-project"))
