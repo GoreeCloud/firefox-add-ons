@@ -18,6 +18,7 @@ jobs:
       - name: Unit tests
         run: node --test extensions/chatgpt-enhancer/tests/core.test.cjs
       - name: Reproducible unsigned package
+        id: package
         run: |
           python3 tools/package_extension.py
           sha256sum dist/*.xpi > /tmp/package.sha256
@@ -39,6 +40,7 @@ jobs:
           python3 extensions/chatgpt-enhancer/tests/firefox_smoke.py --accessibility-qualification --firefox firefox --workdir "$work" "dist/chatgpt-enhancer-$(python3 -c 'import json;print(json.load(open("extensions/chatgpt-enhancer/manifest.json"))["version"])')-unsigned.xpi"
 
       - name: Full controlled Firefox upgrade regression
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         timeout-minutes: 8
         run: |
           work="$(mktemp -d)"

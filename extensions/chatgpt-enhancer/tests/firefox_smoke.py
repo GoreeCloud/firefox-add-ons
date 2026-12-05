@@ -259,7 +259,8 @@ def main():
                     enter_current()
                     until(lambda:count_is(23))
                     print("PASS duplicate retains action focus",flush=True)
-                    key(".item:first-child [data-action=delete]","\ue007")
+                    # Duplication may reorder rows; only the disclosed row has a delete action.
+                    key(".library-list [data-action=delete]","\ue007")
                     until(lambda:attr("dialog","open") is not None)
                     key("dialog .row button:last-child","\ue007")
                     until(lambda:count_is(22))
