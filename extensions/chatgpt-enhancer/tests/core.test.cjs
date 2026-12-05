@@ -37,7 +37,7 @@ test("legacy snippets retain content, preserve empty library and never import dr
  const input={[C.LEGACY]:legacy,"gcce.drafts.v1":{"secret":"not imported"}};
  const original=structuredClone(input);
  const result=C.fromStorage(input,"new");
- assert.deepEqual(result,[{id:"legacy-1",title:"Original",body:"Keep this exactly",tags:["Private"],favorite:false,pinned:false}]);
+ assert.deepEqual(result,[{id:"legacy-1",title:"Original",body:"Keep this exactly",tags:["Private"],favorite:false,pinned:false,folder:""}]);
  assert.deepEqual(input,original);
  assert.deepEqual(C.fromStorage({...input,new:[]},"new"),[]);
  assert.deepEqual(C.fromStorage({[C.LEGACY]:{snippets:[]}},"new"),[]);
@@ -79,4 +79,16 @@ test("merge preserves existing items, skips identical IDs, remaps conflicting ID
  assert.equal(next.length,3);assert.deepEqual(next[2],p);
  assert.notEqual(next[0].id,p.id);assert.equal(next[0].body,"Different body");
  assert.equal(C.mutate([p],{kind:"merge",prompts:[p]}).length,1);
+});
+
+test("nested folder paths normalize, group descendants and roundtrip",()=>{
+ const a=C.normalize({...C.starters[0],folder:" Work / Reviews "});
+ const b=C.normalize({...C.starters[1],folder:"Work/Design"});
+ const c=C.starters[2];
+ assert.equal(a.folder,"Work/Reviews");
+ assert.deepEqual(C.folders([a,b,c]),["Work","Work/Design","Work/Reviews"]);
+ assert.equal(C.filter([a,b,c],"","",false,"Work").length,2);
+ assert.deepEqual(C.filter([a,b,c],"","",false,""),[c]);
+ assert.deepEqual(C.parseBackup(C.backup([a,b,c])),[a,b,c]);
+ for(const path of ["../Work","Work//Design","Work/","a/b/c/d/e/f/g","bad\u0000path"])assert.throws(()=>C.folderPath(path));
 });

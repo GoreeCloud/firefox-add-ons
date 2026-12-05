@@ -150,7 +150,7 @@ def main():
             try:
                 m=Marionette(mp,proc)
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
-                print("PASS isolated Firefox session",flush=True)
+                print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
                 if args.upgrade:
                     legacy=work/"synthetic-legacy.xpi"
@@ -200,6 +200,8 @@ def main():
                 m.call("WebDriver:ElementSendKeys",id=title,text="Fixture saved prompt")
                 prompt=m.shadow_find(root,".body textarea")
                 m.call("WebDriver:ElementSendKeys",id=prompt,text="Synthetic content only")
+                folder=m.shadow_find(root,".body label:last-of-type input")
+                m.call("WebDriver:ElementSendKeys",id=folder,text="Work/Reviews")
                 m.click(m.shadow_find(root,".body button.primary"))
                 until(lambda:"Fixture saved prompt" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"])
                 print("PASS real extension background storage write",flush=True)
@@ -261,15 +263,31 @@ def main():
                 assert "Pinned · First tab change" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item strong"))["value"]
                 assert "First tab change (copy)" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item:nth-child(2) strong"))["value"]
                 print("PASS pin and duplicate persist across reload",flush=True)
+                selector=m.shadow_find(active,'select[aria-label="Filter by folder"]')
+                options=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=active,using="css selector",value='select[aria-label="Filter by folder"] option[value="path:Work"]')
+                if isinstance(options,dict): options=options["value"]
+                assert len(options)==1
+                m.click(selector)
+                m.click(options[0][ELEMENT])
+                assert m.call("WebDriver:GetElementText",id=m.shadow_find(active,".body > small"))["value"]=="2 prompts"
+                assert "Work/Reviews" in m.call("WebDriver:GetElementText",id=m.shadow_find(active,".item small"))["value"]
+                print("PASS nested folder filter and persisted duplicate folder",flush=True)
                 print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
             finally:
                 if m:
-                    try:m.call("WebDriver:DeleteSession")
+                    try:m.call("Marionette:Quit",flags=["eAttemptQuit"])
                     except Exception:pass
                     m.close()
-                proc.terminate()
                 try:proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:proc.kill();proc.wait()
+                except subprocess.TimeoutExpired:
+                    proc.terminate()
+                    try:proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:proc.kill();proc.wait()
+                # Flatpak launcher exit can precede final Gecko profile writes.
+                deadline=time.monotonic()+8
+                while (profile/".parentlock").exists() and time.monotonic()<deadline:
+                    time.sleep(.2)
+                time.sleep(.5)
                 proxy.shutdown();proxy.server_close()
                 server.shutdown();server.server_close()
 if __name__=="__main__": main()

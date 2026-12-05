@@ -9,19 +9,34 @@
     ["Project plan", "Planning", "Create an actionable plan for {{goal}}. Include dependencies, milestones, risks, and acceptance criteria."],
     ["Research brief", "Research", "Research {{topic}}. Distinguish verified facts, assumptions, and unknowns. Cite reliable sources when available."],
     ["Summarize", "Productivity", "Summarize {{text}} into key points, decisions, and next actions."]
-  ].map(([title, tags, body], i) => ({id:"starter-"+i,title,tags:[tags],body,favorite:false,pinned:false}));
+  ].map(([title, tags, body], i) => ({id:"starter-"+i,title,tags:[tags],body,favorite:false,pinned:false,folder:""}));
+  function folderPath(value){
+    if(value===undefined||value==="")return "";
+    if(typeof value!=="string"||value.length>240)throw Error("Invalid folder path");
+    const parts=value.split("/").map(x=>x.trim());
+    if(parts.length>6||parts.some(x=>!x||x==="."||x===".."||x.length>60||/[\x00-\x1f\x7f]/.test(x)))throw Error("Use up to six nonempty folder names separated by /");
+    return parts.join("/");
+  }
+  function folders(items){
+    const paths=new Set();
+    for(const p of items){
+      const parts=folderPath(p.folder).split("/").filter(Boolean);
+      for(let i=1;i<=parts.length;i++)paths.add(parts.slice(0,i).join("/"));
+    }
+    return [...paths].sort((a,b)=>a.localeCompare(b));
+  }
   function normalize(p) {
     if (!p || typeof p !== "object" || typeof p.title !== "string" || typeof p.body !== "string") throw Error("Invalid prompt");
     const title=p.title.trim(), body=p.body;
     if (!title || title.length>120 || !body.trim() || body.length>LIMIT) throw Error("Title or prompt length is invalid");
     const tags=Array.isArray(p.tags)?[...new Set(p.tags.filter(t=>typeof t==="string").map(t=>t.trim().slice(0,40)).filter(Boolean))].slice(0,12):[];
-    return {id:typeof p.id==="string"&&/^[\w-]{1,80}$/.test(p.id)?p.id:crypto.randomUUID(),title,body,tags,favorite:p.favorite===true,pinned:p.pinned===true};
+    return {id:typeof p.id==="string"&&/^[\w-]{1,80}$/.test(p.id)?p.id:crypto.randomUUID(),title,body,tags,favorite:p.favorite===true,pinned:p.pinned===true,folder:folderPath(p.folder)};
   }
   function variables(body) {return [...new Set(Array.from(body.matchAll(/\{\{([A-Za-z][\w -]{0,39})\}\}/g),m=>m[1]))];}
   function fill(body, values) {return body.replace(/\{\{([A-Za-z][\w -]{0,39})\}\}/g,(all,k)=>Object.hasOwn(values,k)?String(values[k]):all);}
-  function filter(items, query, tag, favorites) {
+  function filter(items, query, tag, favorites, folder=null) {
     const q=query.toLowerCase().trim();
-    return items.filter(p=>(!favorites||p.favorite)&&(!tag||p.tags.includes(tag))&&(!q||[p.title,p.body,...p.tags].join(" ").toLowerCase().includes(q))).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
+    return items.filter(p=>(!favorites||p.favorite)&&(!tag||p.tags.includes(tag))&&(folder===null||(folder===""?!p.folder:p.folder===folder||p.folder?.startsWith(folder+"/")))&&(!q||[p.title,p.body,p.folder||"",...p.tags].join(" ").toLowerCase().includes(q))).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
   }
   function legacySnippets(settings){
     if(!settings||!Array.isArray(settings.snippets)||settings.snippets.length>50)throw Error("Invalid legacy prompt library");
@@ -126,6 +141,6 @@
       return result;
     };
   }
-  const api={MAX,LIMIT,LEGACY,starters,normalize,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
+  const api={MAX,LIMIT,LEGACY,starters,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);
