@@ -479,6 +479,8 @@ def quick_prompt_qualification(m,url):
 
 
 def prompt_focus_qualification(m,url):
+    # Leave room for the synthetic page clipboard control outside the panel.
+    m.call("WebDriver:SetWindowRect",width=1000,height=700)
     m.call("WebDriver:Navigate",url=url+"focus")
     root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
     def click(sel):m.click(m.shadow_find(root,sel))
