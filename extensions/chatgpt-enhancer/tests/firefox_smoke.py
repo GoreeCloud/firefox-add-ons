@@ -34,16 +34,18 @@ class Fixture(BaseHTTPRequestHandler):
         <form><textarea id=prompt-textarea aria-label=Prompt></textarea>
         <button>Send</button></form></main>
         <script>window.temporary=window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
-        if self.path=="/":
+        if self.path=="/?temporary-chat=true":
+            # Synthetic endpoint acknowledges the requested URL, not real privacy mode.
+            body=body.replace(b"aria-pressed=false",b"aria-pressed=true")
             case=Fixture.temporary_case
             if case=="active":
-                body=body.replace(b"aria-pressed=false",b"aria-pressed=true")
+                pass
             elif case=="hidden":
                 body=body.replace(b"id=temp type=button",b"id=temp hidden type=button")
             elif case=="ambiguous":
                 body=body.replace(b"</header>",b'<button id=ambiguous aria-label="Start temporary chat" onclick="window.temporary++">Temporary chat</button></header>')
             elif case=="unconfirmed":
-                body=body.replace(b'aria-label="Start temporary chat" aria-pressed=false',b'aria-label="Temporary chat"')
+                body=body.replace(b'aria-label="Start temporary chat" aria-pressed=true',b'aria-label="Temporary chat"')
             elif case=="draft":
                 body=body.replace(b"aria-label=Prompt></textarea>",b"aria-label=Prompt>Preserve destination draft</textarea>")
             elif case!="normal":
@@ -394,7 +396,7 @@ def project_workflow_qualification(m,url):
         new=until(lambda: (handles()-before) or None)
         assert len(new)==1
         m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
-        until(lambda:m.js("return window.temporary===1 && document.querySelector('#temp').getAttribute('aria-pressed')==='true'"))
+        until(lambda:m.js("return location.href==='https://chatgpt.com/?temporary-chat=true' && window.temporary===0 && document.querySelector('#temp').getAttribute('aria-pressed')==='true'"))
         assert m.js("return window.sent===0 && document.querySelector('#prompt-textarea').value===''")
         m.call("WebDriver:CloseWindow")
         m.call("WebDriver:SwitchToWindow",handle=source)
@@ -428,15 +430,16 @@ def temporary_safety_qualification(m,url):
         new=until(lambda:(handles()-before) or None)
         assert len(new)==1,case
         m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
-        active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+        until(lambda:m.js("return location.href==='https://chatgpt.com/?temporary-chat=true' && typeof window.temporary==='number'"))
+        time.sleep(.5)
         if case=="active":
             assert m.js("return document.querySelector('#temp').getAttribute('aria-pressed')==='true'")
-            # Wait past the complete bounded activation window. Active mode must
-            # never be toggled off or clicked a second time.
-            time.sleep(9)
-        else:
-            notice=m.shadow_find(active,".dock-notice")
-            until(lambda:"Temporary Chat not confirmed" in m.call("WebDriver:GetElementText",id=notice)["value"])
+        elif case=="hidden":
+            assert m.js("return document.querySelector('#temp').hidden")
+        elif case=="ambiguous":
+            assert m.js("return !!document.querySelector('#ambiguous')")
+        elif case=="unconfirmed":
+            assert m.js("return !document.querySelector('#temp').hasAttribute('aria-pressed')")
         assert m.js("return window.temporary===0 && window.sent===0"),case
         if case=="draft":
             assert m.js("return document.querySelector('#prompt-textarea').value")== "Preserve destination draft"
@@ -445,7 +448,7 @@ def temporary_safety_qualification(m,url):
         m.call("WebDriver:SwitchToWindow",handle=source)
         assert handles()==before
         assert m.js("return window.sent===0 && window.locked===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
-        print("PASS Temporary Chat safety case: "+case,flush=True)
+        print("PASS direct Temporary Chat navigation without clicking native controls: "+case,flush=True)
     Fixture.temporary_case="normal"
 
 
@@ -561,7 +564,7 @@ def main():
                     new=until(lambda:(set(handles())-before) or None)
                     assert len(new)==1
                     m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
-                    until(lambda:m.js("return window.temporary===1 && document.querySelector('#temp').getAttribute('aria-pressed')==='true'"))
+                    until(lambda:m.js("return location.href==='https://chatgpt.com/?temporary-chat=true' && window.temporary===0 && document.querySelector('#temp').getAttribute('aria-pressed')==='true'"))
                     assert m.js("return window.sent===0")
                     m.call("WebDriver:CloseWindow")
                     m.call("WebDriver:SwitchToWindow",handle=source)

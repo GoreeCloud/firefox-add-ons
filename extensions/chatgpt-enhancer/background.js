@@ -18,30 +18,18 @@ async function toggle(tab, type="gc-toggle-library") {
 }
 browser.action.onClicked.addListener(tab=>toggle(tab));
 
-// Only explicit extension gestures may open a fresh ChatGPT tab. Do not
-// navigate the source tab or assume that a query parameter enables privacy.
+// Founder-provided direct Temporary Chat URL. A navigation request is not
+// proof of server-side privacy mode; never click controls or submit text.
+const TEMPORARY_CHAT_URL="https://chatgpt.com/?temporary-chat=true";
 let temporaryPending=null;
 function startTemporary(){
   if(temporaryPending)return Promise.resolve({ok:false,error:"Temporary Chat is already opening"});
   const operation=(async()=>{
-    let tab;
-    try{tab=await browser.tabs.create({url:"https://chatgpt.com/",active:true});}
-    catch{return {ok:false,error:"Could not open a new ChatGPT tab"};}
-    if(tab?.id==null)return {ok:false,error:"New ChatGPT tab unavailable"};
-    let result="waiting";
-    for(let attempt=0;attempt<32;attempt++){
-      try{result=await browser.tabs.sendMessage(tab.id,{type:"gc-activate-temporary-chat"},{frameId:0});}
-      catch{result="waiting";}
-      if(result==="requested"||result==="already-active"||result==="blocked")break;
-      if(attempt<31)await new Promise(resolve=>setTimeout(resolve,250));
-    }
-    const invoked=result==="requested"||result==="already-active";
     try{
-      await browser.action.setBadgeText({tabId:tab.id,text:invoked?"":"!"});
-      await browser.action.setTitle({tabId:tab.id,title:invoked?"Temporary Chat control selected — verify mode before sending":"Temporary Chat not confirmed — select the native Temporary Chat control manually"});
-      if(!invoked)await browser.tabs.sendMessage(tab.id,{type:"gc-temporary-chat-guidance"},{frameId:0});
-    }catch{}
-    return {ok:invoked,opened:true,error:invoked?undefined:"New chat opened; select Temporary Chat manually before sending"};
+      const tab=await browser.tabs.create({url:TEMPORARY_CHAT_URL,active:true});
+      if(tab?.id==null)return {ok:false,error:"New ChatGPT tab unavailable"};
+      return {ok:true,opened:true};
+    }catch{return {ok:false,error:"Could not open a new Temporary Chat tab"};}
   })();
   temporaryPending=operation;
   return operation.finally(()=>{if(temporaryPending===operation)temporaryPending=null;});

@@ -80,50 +80,16 @@ function iconButton(label,paths,fn,pressed){
 function visibleControl(node){
  return node.isConnected&&!node.disabled&&node.getAttribute("aria-disabled")!=="true"&&!node.closest("[hidden],[aria-hidden='true'],[inert]")&&node.getClientRects().length>0&&getComputedStyle(node).visibility==="visible";
 }
-function nativeLabel(node){
- const text=node.textContent;return [node.getAttribute("aria-label"),node.getAttribute("title"),text.length<=40?text:null].filter(Boolean).map(s=>s.trim().replace(/\s+/g," ").toLowerCase());
-}
-function nativeTemporaryControl(){
- const controls=new Set();
- for(const region of document.querySelectorAll('header,nav,[role="navigation"],[data-testid="temporary-chat-button"]')){
-  const candidates=region.matches('button,[role="button"]')?[region]:region.querySelectorAll('button,[role="button"]');
-  for(const node of candidates){
-   if(!visibleControl(node)||node.closest('[role="dialog"],dialog,form,[data-message-author-role],[data-turn-key]'))continue;
-   const labels=nativeLabel(node);
-   if(labels.some(s=>["new temporary chat","start temporary chat","enable temporary chat","turn on temporary chat","temporary chat","temporary","turn off temporary chat","disable temporary chat","exit temporary chat"].includes(s)))controls.add(node);
-  }
- }
- if(controls.size!==1)return {state:"waiting"};
- const control=[...controls][0],labels=nativeLabel(control);
- const states=[control.getAttribute("aria-pressed"),control.getAttribute("aria-checked")];
- if(states.includes("true")||labels.some(s=>["turn off temporary chat","disable temporary chat","exit temporary chat"].includes(s)))return {state:"already-active"};
- if(states.includes("false")||labels.some(s=>["new temporary chat","start temporary chat","enable temporary chat","turn on temporary chat"].includes(s)))return {state:"ready",control};
- return {state:"waiting"};
-}
 let noticeTimer=0;
 function dockMessage(message){
  dockNotice.textContent=message;dockNotice.hidden=false;
  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{dockNotice.hidden=true;},8000);
 }
-let temporaryRequested=false;
-function activateTemporary(){
- // Only act on a fresh root document and never overwrite even a whitespace draft.
- if(location.origin!=="https://chatgpt.com"||location.pathname!=="/"||location.search||location.hash)return "blocked";
- if(temporaryRequested)return "requested";
- const field=composer();
- if(!field)return "waiting";
- if((field.value??field.innerText??"")!=="")return "blocked";
- const selected=nativeTemporaryControl();
- if(selected.state!=="ready")return selected.state;
- // Mark before clicking, so retries never toggle a mode back off.
- temporaryRequested=true;
- selected.control.click();
- return "requested";
-}
 async function startTemporary(){
  // A content-page script cannot use the extension as an arbitrary tab opener.
  if(!navigator.userActivation?.isActive){dockMessage("Use the Temporary Chat button or Alt+Shift+L.");return;}
- const result=await browser.runtime.sendMessage({type:"gc-start-temporary-chat"});
+ let result;
+ try{result=await browser.runtime.sendMessage({type:"gc-start-temporary-chat"});}catch{result={ok:false,error:"Temporary Chat unavailable — refresh ChatGPT and retry."};}
  if(!result?.ok&&!result?.opened){const msg=result?.error||"Temporary Chat unavailable";if(panel.hidden)dockMessage(msg);else status(msg);}
 }
 const temporaryShortcut=iconButton("Start Temporary Chat (Alt+Shift+L)",["M3 10h18M5 10l2-6h10l2 6","M3 15h2m6 0h2m6 0h2","M5 15a3 3 0 1 0 6 0m2 0a3 3 0 1 0 6 0"],startTemporary);
@@ -169,7 +135,7 @@ function closePanel(restore=true){
 }
 function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
 shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){e.stopPropagation();toggle();}});
-browser.runtime.onMessage.addListener((m,sender)=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}if(sender?.id!==browser.runtime.id||sender.tab)return;if(m?.type==="gc-activate-temporary-chat")return Promise.resolve(activateTemporary());if(m?.type==="gc-temporary-chat-guidance"){dockMessage("Temporary Chat not confirmed. Select ChatGPT’s native Temporary Chat control before sending.");return Promise.resolve(true);}});
+browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}});
 async function persist(op){
  const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op});
  if(!result?.ok)throw Error(result?.error||"Library write failed");

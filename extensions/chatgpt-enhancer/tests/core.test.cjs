@@ -268,27 +268,29 @@ test("composer shortcuts select an adjacent non-overlapping placement",()=>{
  assert.equal(C.dockPosition({...narrow,top:8,bottom:592,height:584},360,600,94,44),null);
  assert.equal(C.dockPosition({...narrow,top:650,bottom:730},360,600,94,44),null);
 });
-test("Temporary Chat explicitly opens one fresh tab and addresses only its top frame",async()=>{
- const b=backgroundFixture({createTab:true,reply:"requested"});
+test("Temporary Chat opens exactly the founder-provided URL without native control messages",async()=>{
+ const b=backgroundFixture({createTab:true});
  await b.command("start-temporary-chat");
- assert.deepEqual(b.calls[0],["create",{url:"https://chatgpt.com/",active:true}]);
- assert.deepEqual(b.calls[1],["message",42,{type:"gc-activate-temporary-chat"},{frameId:0}]);
- assert.deepEqual(b.calls[2],["badge",{tabId:42,text:""}]);
- assert.equal(b.calls.filter(x=>x[0]==="create").length,1);
+ assert.deepEqual(b.calls,[["create",{url:"https://chatgpt.com/?temporary-chat=true",active:true}]]);
  assert.deepEqual(b.counts(),{reads:0,writes:0});
 });
-test("Temporary Chat rejects foreign senders and reports unconfirmed mode without reopening tabs",async()=>{
- const b=backgroundFixture({createTab:true,reply:"waiting"});
- const request={type:"gc-start-temporary-chat"};
+test("Temporary Chat rejects foreign senders and ignores caller-provided destination",async()=>{
+ const b=backgroundFixture({createTab:true});
+ const request={type:"gc-start-temporary-chat",url:"https://example.invalid/"};
  for(const sender of [null,{...trustedSender,frameId:1},{...trustedSender,url:"https://example.invalid/"}]){
   assert.equal((await b.message(request,sender)).ok,false);
  }
  assert.deepEqual(b.calls,[]);
  const result=await b.message(request,trustedSender);
- assert.equal(result.ok,false);assert.equal(result.opened,true);
- assert.equal(b.calls.filter(x=>x[0]==="create").length,1);
- assert.equal(b.calls.filter(x=>x[0]==="message"&&x[2].type==="gc-activate-temporary-chat").length,32);
- assert.ok(b.calls.some(x=>x[0]==="badge"&&x[1].text==="!"));
+ assert.equal(result.ok,true);assert.equal(result.opened,true);
+ assert.deepEqual(b.calls,[["create",{url:"https://chatgpt.com/?temporary-chat=true",active:true}]]);
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
+});
+test("Temporary Chat reports a failed tab creation without retrying",async()=>{
+ const b=backgroundFixture();
+ const result=await b.message({type:"gc-start-temporary-chat"},trustedSender);
+ assert.equal(result.ok,false);
+ assert.equal(b.calls.length,1);
  assert.deepEqual(b.counts(),{reads:0,writes:0});
 });
 test("obsolete Locked chats command is inert",async()=>{
