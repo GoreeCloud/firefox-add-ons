@@ -146,7 +146,7 @@ test("project editor preference defaults on and honors opt-out",async()=>{
  assert.deepEqual(data[C.PREF],{wide:false,wrap:true,projectEditor:false});
 });
 
-function backgroundFixture({reply=true,noReply=false,fail=false,activeTab={id:7},badgeFails=false}={}){
+function backgroundFixture({reply=true,noReply=false,fail=false,activeTab={id:7},badgeFails=false,createTab=false}={}){
  const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
  const listeners={},data={},calls=[];let reads=0,writes=0;
  const browser={
@@ -157,12 +157,12 @@ function backgroundFixture({reply=true,noReply=false,fail=false,activeTab={id:7}
   tabs:{
    async query(){return activeTab?[activeTab]:[];},
    async sendMessage(id,message,options){calls.push(["message",id,structuredClone(message),structuredClone(options)]);if(fail)throw Error("No receiver");return noReply?undefined:reply;},
-   async create(){calls.push(["unexpected tab creation"]);throw Error("Unexpected tab creation");}
+   async create(options){if(createTab){calls.push(["create",structuredClone(options)]);return {id:42};}calls.push(["unexpected tab creation"]);throw Error("Unexpected tab creation");}
   },
   commands:{onCommand:{addListener(fn){listeners.command=fn;}}},
   storage:{local:{async get(){reads++;return structuredClone(data);},async set(v){writes++;Object.assign(data,structuredClone(v));}}}
  };
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../background.js"),"utf8"),{browser,GCEnhancer:C,URL});
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../background.js"),"utf8"),{browser,GCEnhancer:C,URL,setTimeout:fn=>fn()});
  return {message:listeners.message,action:listeners.action,command:listeners.command,calls,data,counts:()=>({reads,writes})};
 }
 const trustedSender={id:"chatgpt-enhancer@goreecloud.com",frameId:0,url:"https://chatgpt.com/c/fixture"};
@@ -268,13 +268,29 @@ test("composer shortcuts select an adjacent non-overlapping placement",()=>{
  assert.equal(C.dockPosition({...narrow,top:8,bottom:592,height:584},360,600,94,44),null);
  assert.equal(C.dockPosition({...narrow,top:650,bottom:730},360,600,94,44),null);
 });
-test("locked-chat shortcut sends only a top-frame navigation request, never opens another tab",async()=>{
- const b=backgroundFixture();
- await b.command("open-locked-chats");
- assert.deepEqual(b.calls[0],["message",7,{type:"gc-open-locked-chats"},{frameId:0}]);
- assert.deepEqual(b.calls[1],["badge",{tabId:7,text:""}]);
- const fail=backgroundFixture({reply:false});
- await fail.command("open-locked-chats");
- assert.deepEqual(fail.calls[1],["badge",{tabId:7,text:"!"}]);
- assert.equal(fail.calls.length,3);assert.deepEqual(fail.counts(),{reads:0,writes:0});
+test("Temporary Chat explicitly opens one fresh tab and addresses only its top frame",async()=>{
+ const b=backgroundFixture({createTab:true,reply:"requested"});
+ await b.command("start-temporary-chat");
+ assert.deepEqual(b.calls[0],["create",{url:"https://chatgpt.com/",active:true}]);
+ assert.deepEqual(b.calls[1],["message",42,{type:"gc-activate-temporary-chat"},{frameId:0}]);
+ assert.deepEqual(b.calls[2],["badge",{tabId:42,text:""}]);
+ assert.equal(b.calls.filter(x=>x[0]==="create").length,1);
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
+});
+test("Temporary Chat rejects foreign senders and reports unconfirmed mode without reopening tabs",async()=>{
+ const b=backgroundFixture({createTab:true,reply:"waiting"});
+ const request={type:"gc-start-temporary-chat"};
+ for(const sender of [null,{...trustedSender,frameId:1},{...trustedSender,url:"https://example.invalid/"}]){
+  assert.equal((await b.message(request,sender)).ok,false);
+ }
+ assert.deepEqual(b.calls,[]);
+ const result=await b.message(request,trustedSender);
+ assert.equal(result.ok,false);assert.equal(result.opened,true);
+ assert.equal(b.calls.filter(x=>x[0]==="create").length,1);
+ assert.equal(b.calls.filter(x=>x[0]==="message"&&x[2].type==="gc-activate-temporary-chat").length,32);
+ assert.ok(b.calls.some(x=>x[0]==="badge"&&x[1].text==="!"));
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
+});
+test("obsolete Locked chats command is inert",async()=>{
+ const b=backgroundFixture();await b.command("open-locked-chats");assert.deepEqual(b.calls,[]);
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GoreeCloud ChatGPT Enhancer",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "description": "Private prompt library and productivity tools for chatgpt.com.",
   "homepage_url": "https://github.com/GoreeCloud/firefox-add-ons",
   "incognito": "not_allowed",
@@ -25,11 +25,11 @@
       },
       "description": "Open ChatGPT Enhancer"
     },
-    "open-locked-chats": {
+    "start-temporary-chat": {
       "suggested_key": {
-        "default": "Alt+Shift+L"
+        "default": "Alt+Shift+T"
       },
-      "description": "Open native ChatGPT Locked chats"
+      "description": "Start a native ChatGPT Temporary Chat in a new tab"
     }
   },
   "content_scripts": [

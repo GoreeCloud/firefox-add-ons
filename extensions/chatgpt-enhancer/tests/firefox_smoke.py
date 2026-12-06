@@ -28,11 +28,11 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_GET(self):
         body = b"""<!doctype html><meta charset=utf-8><title>Isolated fixture</title>
-        <main><div data-message-author-role=user>Fixture question</div>
+        <header><button id=temp type=button aria-label="Start temporary chat" aria-pressed=false onclick="window.temporary++;this.setAttribute('aria-pressed','true')">Temporary chat</button></header><main><div data-message-author-role=user>Fixture question</div>
         <div data-message-author-role=assistant>Fixture answer</div>
         <form><textarea id=prompt-textarea aria-label=Prompt></textarea>
         <button>Send</button></form></main>
-        <script>window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
+        <script>window.temporary=window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
         if self.path=="/outline":
             body=b"""<!doctype html><title>Outline fixture</title><div role=main>
             <div data-message-author-role=assistant>Visible assistant response<div data-message-author-role=assistant>Nested duplicate</div></div>
@@ -369,27 +369,34 @@ def project_workflow_qualification(m,url):
     m.click(m.shadow_find(root,".launcher"))
     assert attr(".launcher","aria-expanded")=="true"
     m.click(m.shadow_find(root,"header button"))
-    m.click(m.shadow_find(root,".private-shortcut"))
-    assert m.js("return window.locked===1 && window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
-    m.js("document.querySelector('#locked').hidden=true")
-    m.click(m.shadow_find(root,".private-shortcut"))
-    assert m.js("return window.locked===1 && window.decoy===0")
-    m.js("document.querySelector('#locked').hidden=false;let b=document.querySelector('#locked').cloneNode(true);b.id='ambiguous';b.onclick=()=>window.decoy++;document.querySelector('nav').append(b)")
-    m.click(m.shadow_find(root,".private-shortcut"))
-    assert m.js("return window.locked===1 && window.decoy===0")
-    print("PASS dock next to composer; native locked-chats shortcut; hidden, ambiguous and out-of-scope controls ignored",flush=True)
-    m.js("document.querySelector('#ambiguous').remove();const f=document.querySelector('form');f.style.left='8px';f.style.width='calc(100vw - 16px)';")
+    def handles():
+        result=m.call("WebDriver:GetWindowHandles")
+        return set(result.get("value",result) if isinstance(result,dict) else result)
+    def verify_new_temporary(action):
+        source=m.call("WebDriver:GetWindowHandle")["value"]
+        before=handles()
+        action()
+        new=until(lambda: (handles()-before) or None)
+        assert len(new)==1
+        m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
+        until(lambda:m.js("return window.temporary===1 && document.querySelector('#temp').getAttribute('aria-pressed')==='true'"))
+        assert m.js("return window.sent===0 && document.querySelector('#prompt-textarea').value===''")
+        m.call("WebDriver:CloseWindow")
+        m.call("WebDriver:SwitchToWindow",handle=source)
+        assert handles()==before
+        assert m.js("return window.locked===0 && window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
+    verify_new_temporary(lambda:m.click(m.shadow_find(root,".temporary-shortcut")))
+    print("PASS dock next to composer; explicit new Temporary Chat tab preserves source draft and ignores Locked chats",flush=True)
+    m.js("const f=document.querySelector('form');f.style.left='8px';f.style.width='calc(100vw - 16px)';")
     until(lambda:attr(".composer-dock","data-placement")=="above")
     m.click(m.shadow_find(root,".launcher"))
     m.click(m.shadow_find(root,'nav button[data-view="chat"]'))
-    # Locate the explicitly labelled extension control, not a host-page button.
     items=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=root,using="css selector",value=".body button")
     if isinstance(items,dict):items=items["value"]
     found=[x[ELEMENT] for x in items if m.call("WebDriver:GetElementText",id=x[ELEMENT])["value"]=="Start Temporary Chat"]
     assert len(found)==1
-    m.click(found[0])
-    assert m.js("return window.temporary===1 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
-    print("PASS narrow composer placement and separate native Temporary Chat action; no send",flush=True)
+    verify_new_temporary(lambda:m.click(found[0]))
+    print("PASS narrow composer placement and Chat tools Temporary Chat action; no send",flush=True)
 
 
 def main():
@@ -491,16 +498,19 @@ def main():
                     m.call("WebDriver:Navigate",url=url+"shortcuts")
                     root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
                     m.click(m.find("#prompt-textarea"))
-                    native_shortcut(window,key=0x6c)
-                    until(lambda:m.js("return window.locked===1"))
-                    assert set(handles())==set(initial)
-                    assert m.js("return window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
-                    m.js("document.querySelector('#locked').hidden=true")
-                    native_shortcut(window,key=0x6c)
-                    time.sleep(1)
-                    assert m.js("return window.locked===1 && window.decoy===0 && window.sent===0")
-                    assert set(handles())==set(initial)
-                    print("PASS actual native Alt+Shift+L uses visible native Locked chats only; hidden control rejected",flush=True)
+                    source=m.call("WebDriver:GetWindowHandle")["value"]
+                    before=set(handles())
+                    native_shortcut(window,key=0x74)
+                    new=until(lambda:(set(handles())-before) or None)
+                    assert len(new)==1
+                    m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
+                    until(lambda:m.js("return window.temporary===1 && document.querySelector('#temp').getAttribute('aria-pressed')==='true'"))
+                    assert m.js("return window.sent===0")
+                    m.call("WebDriver:CloseWindow")
+                    m.call("WebDriver:SwitchToWindow",handle=source)
+                    assert set(handles())==before
+                    assert m.js("return window.locked===0 && window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
+                    print("PASS actual native Alt+Shift+T starts Temporary Chat in new tab and preserves source draft",flush=True)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
                     return
                 if args.persistent_qualification:

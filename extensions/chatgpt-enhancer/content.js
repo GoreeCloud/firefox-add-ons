@@ -35,7 +35,7 @@ css.textContent=[
  ,
 "/* Neutral gc-ui tokens and glyphs: 0e11c62 (MIT). */ nav{gap:0;padding:0 16px;border-bottom:1px solid var(--line)}nav button{background:transparent;border:0;border-radius:0;border-bottom:2px solid transparent;min-height:44px}nav [aria-pressed=true]{border:0;border-bottom:2px solid var(--accent);color:var(--fg)}.body{padding:12px 16px}.library-list{display:block;margin-top:6px;border-top:1px solid var(--line)}.library-list .item{padding:8px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;display:block}.prompt-main{display:flex;align-items:center;gap:4px}.prompt-select{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;background:transparent;border:0;text-align:left;padding:4px 6px;border-radius:12px}.prompt-select:hover,.icon-button:hover{background:var(--soft)}.prompt-label{min-width:0;flex:1;display:grid;gap:3px}.prompt-label strong,.prompt-label small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}.prompt-label small{font-weight:400}.icon-button{width:44px;min-width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;border:0;border-radius:12px}.icon-button svg,.prompt-select svg{width:20px;height:20px;flex-shrink:0}.icon-button[aria-pressed=true] svg{fill:currentColor}.prompt-actions{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0 8px 6px}.prompt-actions button{min-height:44px;background:transparent;border:0;text-align:left}.prompt-actions button:hover{background:var(--soft)}.prompt-actions [data-action=delete]{color:var(--negative)}.prompt-detail{padding:4px 6px 0}.prompt-detail p{max-height:none;margin:0 0 4px;font-size:13px}.toolbar{gap:8px}.toolbar select{min-width:0}.panel button:focus-visible{outline-color:var(--focus)}",
 "dialog{color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:20px;width:min(340px,calc(100vw - 32px));max-height:calc(100vh - 32px);box-shadow:0 20px 56px rgba(0,0,0,.2);pointer-events:auto}dialog::backdrop{background:rgba(0,0,0,.52)}dialog h3{margin:0 0 8px;font-size:17px}dialog p{margin:0 0 20px;line-height:1.5;overflow-wrap:anywhere}dialog .row{justify-content:flex-end}dialog button{min-height:44px}dialog .danger{color:var(--negative);border-color:var(--negative)}@media(forced-colors:active){.icon-button,.prompt-select,dialog{border:1px solid ButtonText}}"
- ,".composer-dock{position:absolute;right:16px;bottom:82px;display:flex;align-items:center;gap:6px;pointer-events:none;z-index:1}.composer-dock .launcher{position:static;min-width:44px;width:44px;height:44px;min-height:44px}.composer-dock .private-shortcut{position:static;pointer-events:auto;border:1px solid var(--gc-launch-line);background:var(--gc-launch-surface);color:var(--gc-launch-text);border-radius:9999px;width:44px;height:44px;min-height:44px;min-width:44px;box-shadow:0 6px 18px rgba(0,0,0,.12)}.composer-dock .private-shortcut:hover{background:var(--gc-launch-hover)}.dock-notice{position:absolute;bottom:calc(100% + 6px);right:0;width:min(250px,calc(100vw - 24px));padding:9px 12px;border-radius:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);font-size:12px;line-height:1.4;box-shadow:0 8px 24px #0002}.composer-dock[data-placement=above] .dock-notice{bottom:calc(100% + 6px)}"
+ ,".composer-dock{position:absolute;right:16px;bottom:82px;display:flex;align-items:center;gap:6px;pointer-events:none;z-index:1}.composer-dock .launcher{position:static;min-width:44px;width:44px;height:44px;min-height:44px}.composer-dock .temporary-shortcut{position:static;pointer-events:auto;border:1px solid var(--gc-launch-line);background:var(--gc-launch-surface);color:var(--gc-launch-text);border-radius:9999px;width:44px;height:44px;min-height:44px;min-width:44px;box-shadow:0 6px 18px rgba(0,0,0,.12)}.composer-dock .temporary-shortcut:hover{background:var(--gc-launch-hover)}.dock-notice{position:absolute;bottom:calc(100% + 6px);right:0;width:min(250px,calc(100vw - 24px));padding:9px 12px;border-radius:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);font-size:12px;line-height:1.4;box-shadow:0 8px 24px #0002}.composer-dock[data-placement=above] .dock-notice{bottom:calc(100% + 6px)}"
 ].join("\n");
 shadow.append(css);
 const el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e;};
@@ -76,49 +76,58 @@ function iconButton(label,paths,fn,pressed){
  for(const d of paths){const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",d);svg.append(path);}b.append(svg);return b;
 }
 
-// Native navigation only. Never inspect protected chats or handle account PINs.
+// Native Temporary Chat only. Never infer privacy from a guessed URL.
 function visibleControl(node){
  return node.isConnected&&!node.disabled&&node.getAttribute("aria-disabled")!=="true"&&!node.closest("[hidden],[aria-hidden='true'],[inert]")&&node.getClientRects().length>0&&getComputedStyle(node).visibility==="visible";
 }
 function nativeLabel(node){
  const text=node.textContent;return [node.getAttribute("aria-label"),node.getAttribute("title"),text.length<=40?text:null].filter(Boolean).map(s=>s.trim().replace(/\s+/g," ").toLowerCase());
 }
-function nativeControl(kind){
+function nativeTemporaryControl(){
  const controls=new Set();
- const regions=kind==="locked"?document.querySelectorAll('nav,aside,[role="navigation"]'):document.querySelectorAll('header,nav,[role="navigation"]');
- for(const region of regions)for(const node of region.querySelectorAll('button,a[href],[role="button"],[role="link"]')){
-  if(!visibleControl(node)||node.closest('[role="dialog"],dialog'))continue;
-  const labels=nativeLabel(node);
-  if(kind==="locked"){
-   if(!labels.includes("locked chats"))continue;
-  }else{
-   // Do not toggle an already-active Temporary Chat off.
-   if(node.getAttribute("aria-pressed")==="true"||node.getAttribute("aria-checked")==="true")continue;
-   if(!labels.some(s=>s==="new temporary chat"||s==="start temporary chat")&&!(labels.some(s=>s==="temporary chat"||s==="temporary")&&node.getAttribute("aria-pressed")==="false"))continue;
+ for(const region of document.querySelectorAll('header,nav,[role="navigation"],[data-testid="temporary-chat-button"]')){
+  const candidates=region.matches('button,[role="button"]')?[region]:region.querySelectorAll('button,[role="button"]');
+  for(const node of candidates){
+   if(!visibleControl(node)||node.closest('[role="dialog"],dialog,form,[data-message-author-role],[data-turn-key]'))continue;
+   const labels=nativeLabel(node);
+   if(labels.some(s=>["new temporary chat","start temporary chat","enable temporary chat","turn on temporary chat","temporary chat","temporary","turn off temporary chat","disable temporary chat","exit temporary chat"].includes(s)))controls.add(node);
   }
-  controls.add(node);
  }
- return controls.size===1?[...controls][0]:null;
+ if(controls.size!==1)return {state:"waiting"};
+ const control=[...controls][0],labels=nativeLabel(control);
+ const states=[control.getAttribute("aria-pressed"),control.getAttribute("aria-checked")];
+ if(states.includes("true")||labels.some(s=>["turn off temporary chat","disable temporary chat","exit temporary chat"].includes(s)))return {state:"already-active"};
+ if(states.includes("false")||labels.some(s=>["new temporary chat","start temporary chat","enable temporary chat","turn on temporary chat"].includes(s)))return {state:"ready",control};
+ return {state:"waiting"};
 }
 let noticeTimer=0;
 function dockMessage(message){
  dockNotice.textContent=message;dockNotice.hidden=false;
- clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{dockNotice.hidden=true;},6000);
+ clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{dockNotice.hidden=true;},8000);
 }
-function openNativeChat(kind){
- const control=nativeControl(kind);
- if(!control){
-  const msg=kind==="locked"?"Locked chats unavailable. Open the ChatGPT sidebar and look under Projects.":"Start a new ChatGPT chat and use its native Temporary Chat control.";
-  if(panel.hidden)dockMessage(msg);else status(msg);
-  return false;
- }
- if(!panel.hidden)closePanel(false);
- dockNotice.hidden=true;
- control.click();
- return true;
+let temporaryRequested=false;
+function activateTemporary(){
+ // Only act on a fresh root document and never overwrite even a whitespace draft.
+ if(location.origin!=="https://chatgpt.com"||location.pathname!=="/"||location.search||location.hash)return "blocked";
+ if(temporaryRequested)return "requested";
+ const field=composer();
+ if(!field)return "waiting";
+ if((field.value??field.innerText??"")!=="")return "blocked";
+ const selected=nativeTemporaryControl();
+ if(selected.state!=="ready")return selected.state;
+ // Mark before clicking, so retries never toggle a mode back off.
+ temporaryRequested=true;
+ selected.control.click();
+ return "requested";
 }
-const privateShortcut=iconButton("Locked chats (Alt+Shift+L)",["M7 11V7a5 5 0 0 1 10 0v4","M5 11h14v10H5zM12 15v2"],()=>openNativeChat("locked"));
-privateShortcut.classList.add("private-shortcut");dock.insertBefore(privateShortcut,dockNotice);
+async function startTemporary(){
+ // A content-page script cannot use the extension as an arbitrary tab opener.
+ if(!navigator.userActivation?.isActive){dockMessage("Use the Temporary Chat button or Alt+Shift+T.");return;}
+ const result=await browser.runtime.sendMessage({type:"gc-start-temporary-chat"});
+ if(!result?.ok&&!result?.opened){const msg=result?.error||"Temporary Chat unavailable";if(panel.hidden)dockMessage(msg);else status(msg);}
+}
+const temporaryShortcut=iconButton("Start Temporary Chat (Alt+Shift+T)",["M3 10h18M5 10l2-6h10l2 6","M3 15h2m6 0h2m6 0h2","M5 15a3 3 0 1 0 6 0m2 0a3 3 0 1 0 6 0"],startTemporary);
+temporaryShortcut.classList.add("temporary-shortcut");dock.insertBefore(temporaryShortcut,dockNotice);
 let dockFrame=0,observedAnchor=null,anchorResize=null,dockObserver=null;
 function scheduleDock(){if(!dockFrame)dockFrame=requestAnimationFrame(()=>{dockFrame=0;placeDock();});}
 function placeDock(){
@@ -160,7 +169,7 @@ function closePanel(restore=true){
 }
 function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
 shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){e.stopPropagation();toggle();}});
-browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}if(m?.type==="gc-open-locked-chats")return Promise.resolve(openNativeChat("locked"));});
+browser.runtime.onMessage.addListener((m,sender)=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}if(sender?.id!==browser.runtime.id||sender.tab)return;if(m?.type==="gc-activate-temporary-chat")return Promise.resolve(activateTemporary());if(m?.type==="gc-temporary-chat-guidance"){dockMessage("Temporary Chat not confirmed. Select ChatGPT’s native Temporary Chat control before sending.");return Promise.resolve(true);}});
 async function persist(op){
  const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op});
  if(!result?.ok)throw Error(result?.error||"Library write failed");
@@ -250,7 +259,7 @@ function chatTools(){
  const actions=el("div",null,"stack");
  const last=()=>{const m=messages().filter(n=>n.role==="assistant").at(-1);if(!m)throw Error("No loaded assistant response");return copy(m.text);};
  const exportChat=(markdown)=>{const m=messages();if(!m.length)throw Error("No loaded messages");download(markdown?"chatgpt-conversation.md":"chatgpt-conversation.txt",markdown?GCConversation.markdown(m):m.map(n=>n.role.toUpperCase()+"\\n"+n.text).join("\\n\\n"),markdown?"text/markdown":"text/plain");status("Export requested");};
- actions.append(btn("Open Locked chats",()=>openNativeChat("locked")),btn("Start Temporary Chat",()=>openNativeChat("temporary")),btn("Copy last loaded response",last),btn("Download loaded conversation (.txt)",()=>exportChat(false)),btn("Download Markdown (.md)",()=>exportChat(true)),btn("Focus composer",()=>{const c=composer();if(!c)throw Error("Composer unavailable");toggle(false);c.focus();}));
+ actions.append(btn("Start Temporary Chat",startTemporary),btn("Copy last loaded response",last),btn("Download loaded conversation (.txt)",()=>exportChat(false)),btn("Download Markdown (.md)",()=>exportChat(true)),btn("Focus composer",()=>{const c=composer();if(!c)throw Error("Composer unavailable");toggle(false);c.focus();}));
  const s=searchBox("Search loaded conversation"), list=el("div",null,"stack"), summary=el("small"), controls=el("div",null,"toolbar");
  const filter=el("select");filter.setAttribute("aria-label","Filter conversation role");
  for(const [value,label] of [["all","All messages"],["user","Your messages"],["assistant","Assistant"]]){const opt=el("option",label);opt.value=value;filter.append(opt);}
