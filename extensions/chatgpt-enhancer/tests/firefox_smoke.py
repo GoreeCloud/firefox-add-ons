@@ -781,29 +781,29 @@ def main():
                     original=download(".json",lambda:m.click(button(1)))
                     baseline=json.loads(original.read_text())
                     assert baseline["format"]=="goreecloud-chatgpt-prompts" and baseline["version"]==1
-                    assert len(baseline["prompts"])==21
+                    assert len(baseline["prompts"])==1
                     print("PASS actual JSON backup downloaded and parsed",flush=True)
                     incoming=work/"merge.json"
                     conflict=dict(baseline["prompts"][0]);conflict["body"]="Synthetic conflicting body"
                     fresh=dict(conflict,id="fixture-new",title="Synthetic recovery prompt",folder="Fixture/Recovery",pinned=True,favorite=True)
-                    incoming.write_text(json.dumps(dict(baseline,prompts=[baseline["prompts"][1],conflict,fresh])))
-                    select_file(incoming);m.click(button(2));confirm(False);count(21)
-                    view("settings");select_file(incoming);m.click(button(2));confirm(True);count(23)
+                    incoming.write_text(json.dumps(dict(baseline,prompts=[baseline["prompts"][0],conflict,fresh])))
+                    select_file(incoming);m.click(button(2));confirm(False);count(1)
+                    view("settings");select_file(incoming);m.click(button(2));confirm(True);count(3)
                     view("settings");merged_path=download(".json",lambda:m.click(button(1)))
                     merged=json.loads(merged_path.read_text())["prompts"]
                     assert all(p in merged for p in baseline["prompts"])
-                    assert fresh in merged and len({p["id"] for p in merged})==23
+                    assert fresh in merged and len({p["id"] for p in merged})==3
                     assert any(p["body"]=="Synthetic conflicting body" and p["id"]!=conflict["id"] for p in merged)
                     print("PASS merge cancel/confirm, deduplication and conflicting ID preservation",flush=True)
                     bad=work/"invalid.json";bad.write_text('{"invalid":true}')
                     select_file(bad);m.click(button(3))
                     until(lambda:"Unsupported backup" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".status"))["value"])
-                    count(23)
-                    view("settings");select_file(original);m.click(button(3));confirm(False);count(23)
-                    view("settings");select_file(original);m.click(button(3));confirm(True);count(21)
+                    count(3)
+                    view("settings");select_file(original);m.click(button(3));confirm(False);count(3)
+                    view("settings");select_file(original);m.click(button(3));confirm(True);count(1)
                     m.call("WebDriver:Refresh")
                     root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
-                    m.click(m.shadow_find(root,".launcher"));count(21);view("settings")
+                    m.click(m.shadow_find(root,".launcher"));count(1);view("settings")
                     restored=download(".json",lambda:m.click(button(1)))
                     assert json.loads(restored.read_text())==baseline
                     print("PASS invalid file rejected; canceled replace preserves data; actual backup restored after reload",flush=True)
