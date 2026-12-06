@@ -25,6 +25,7 @@ ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 SHADOW = "shadow-6066-11e4-a52e-4f735466cecf"
 
 class Fixture(BaseHTTPRequestHandler):
+    temporary_case = 'normal'
     def log_message(self, *args): pass
     def do_GET(self):
         body = b"""<!doctype html><meta charset=utf-8><title>Isolated fixture</title>
@@ -33,6 +34,20 @@ class Fixture(BaseHTTPRequestHandler):
         <form><textarea id=prompt-textarea aria-label=Prompt></textarea>
         <button>Send</button></form></main>
         <script>window.temporary=window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
+        if self.path=="/":
+            case=Fixture.temporary_case
+            if case=="active":
+                body=body.replace(b"aria-pressed=false",b"aria-pressed=true")
+            elif case=="hidden":
+                body=body.replace(b"id=temp type=button",b"id=temp hidden type=button")
+            elif case=="ambiguous":
+                body=body.replace(b"</header>",b'<button id=ambiguous aria-label="Start temporary chat" onclick="window.temporary++">Temporary chat</button></header>')
+            elif case=="unconfirmed":
+                body=body.replace(b'aria-label="Start temporary chat" aria-pressed=false',b'aria-label="Temporary chat"')
+            elif case=="draft":
+                body=body.replace(b"aria-label=Prompt></textarea>",b"aria-label=Prompt>Preserve destination draft</textarea>")
+            elif case!="normal":
+                raise AssertionError("Unknown synthetic fixture state")
         if self.path=="/outline":
             body=b"""<!doctype html><title>Outline fixture</title><div role=main>
             <div data-message-author-role=assistant>Visible assistant response<div data-message-author-role=assistant>Nested duplicate</div></div>
@@ -399,6 +414,41 @@ def project_workflow_qualification(m,url):
     print("PASS narrow composer placement and Chat tools Temporary Chat action; no send",flush=True)
 
 
+def temporary_safety_qualification(m,url):
+    m.call("WebDriver:Navigate",url=url+"shortcuts")
+    source=m.call("WebDriver:GetWindowHandle")["value"]
+    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+    def handles():
+        result=m.call("WebDriver:GetWindowHandles")
+        return set(result.get("value",result) if isinstance(result,dict) else result)
+    for case in ("active","hidden","ambiguous","unconfirmed","draft"):
+        Fixture.temporary_case=case
+        before=handles()
+        m.click(m.shadow_find(root,".temporary-shortcut"))
+        new=until(lambda:(handles()-before) or None)
+        assert len(new)==1,case
+        m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
+        active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+        if case=="active":
+            assert m.js("return document.querySelector('#temp').getAttribute('aria-pressed')==='true'")
+            # Wait past the complete bounded activation window. Active mode must
+            # never be toggled off or clicked a second time.
+            time.sleep(9)
+        else:
+            notice=m.shadow_find(active,".dock-notice")
+            until(lambda:"Temporary Chat not confirmed" in m.call("WebDriver:GetElementText",id=notice)["value"])
+        assert m.js("return window.temporary===0 && window.sent===0"),case
+        if case=="draft":
+            assert m.js("return document.querySelector('#prompt-textarea').value")== "Preserve destination draft"
+        assert handles()==before|new
+        m.call("WebDriver:CloseWindow")
+        m.call("WebDriver:SwitchToWindow",handle=source)
+        assert handles()==before
+        assert m.js("return window.sent===0 && window.locked===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
+        print("PASS Temporary Chat safety case: "+case,flush=True)
+    Fixture.temporary_case="normal"
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
@@ -408,6 +458,7 @@ def main():
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
     parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
+    parser.add_argument("--temporary-safety-qualification",action="store_true",help="Test synthetic ambiguous, already-active, hidden, unknown and draft-bearing Temporary Chat destinations")
     parser.add_argument("--project-workflow-qualification",action="store_true",help="Qualify revision and composer shortcuts in isolated synthetic fixtures")
     parser.add_argument("--resource-qualification",action="store_true",help="Compare isolated browser baseline to candidate with synthetic fixture and provisional budgets")
     parser.add_argument("--persistent-qualification",action="store_true",help="Verify signed permanent installation and restart with synthetic data only")
@@ -451,6 +502,12 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.temporary_safety_qualification:
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    temporary_safety_qualification(m,url)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.project_workflow_qualification:
                     result=m.call("Addon:Install",path=str(xpi),temporary=True)
                     assert result.get("value")==ADDON or result.get("id")==ADDON
