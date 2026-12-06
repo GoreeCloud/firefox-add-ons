@@ -3,6 +3,22 @@
 "use strict";
 // A temporary add-on reload can leave a DOM node whose old listeners are dead.
 if(globalThis.__gcEnhancerMount?.isConnected)return;
+// Register before the site's global type-to-compose handler. Scope interception
+// to the actual focused text control in our own closed shadow root, never page
+// fields. Stop propagation, not the native default editing/clipboard action.
+let focusedTextControl=()=>null, dismissTextControl=()=>{};
+for(const type of ["keydown","keypress","keyup"])window.addEventListener(type,event=>{
+ const control=focusedTextControl();
+ if(!control||event.target!==document.activeElement)return;
+ event.stopImmediatePropagation();
+ if(type==="keydown"&&event.key==="Escape"&&!event.isComposing){
+  event.preventDefault();dismissTextControl();
+ }
+},true);
+// The guard must be registered at document_start, but UI initialization must
+// still wait for the native document to be ready.
+if(document.readyState==="loading")await new Promise(resolve=>document.addEventListener("DOMContentLoaded",resolve,{once:true}));
+
 const C=globalThis.GCEnhancer, KEY="gcPromptsV1", PREF="gcPreferencesV1";
 let data=await browser.storage.local.get([KEY,PREF,C.LEGACY]);
 let prompts=C.fromStorage(data,KEY), startupWarning="";
@@ -134,6 +150,12 @@ function closePanel(restore=true){
  if(restore){if(priorFocus?.isConnected&&priorFocus!==host)priorFocus.focus();else launch.focus();}
 }
 function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
+focusedTextControl=()=>{
+ if(!host.isConnected||panel.hidden||dialog.open||document.activeElement!==host)return null;
+ const node=shadow.activeElement;
+ return node&&panel.contains(node)&&node.matches('textarea,input:not([type="checkbox"]):not([type="file"]):not([type="button"])')&&!node.disabled&&!node.readOnly?node:null;
+};
+dismissTextControl=()=>closePanel();
 shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){e.stopPropagation();toggle();}});
 browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}});
 async function persist(op){
@@ -205,10 +227,10 @@ function library(){
 };
  search.addEventListener("input",draw);tags.addEventListener("change",draw);fav.addEventListener("change",draw);folder.addEventListener("change",draw);draw();
 }
-function editor(p){body.append(btn("Back to library",()=>{selected=null;render();}));const [a,title]=field("Title",p.title),[b,tags]=field("Tags (comma separated)",p.tags.join(", ")),[c,content]=field("Prompt · use {{variable}} for placeholders",p.body,true);const [f,folder]=field("Folder path (e.g. Development/Reviews)",p.folder||"");folder.maxLength=240;title.maxLength=120;content.maxLength=C.LIMIT;body.append(a,b,c,f,btn("Save prompt",async()=>{const n=C.normalize({...p,title:title.value,tags:tags.value.split(","),body:content.value,folder:folder.value});await persist(p.title?{kind:"edit",expected:p,prompt:n}:{kind:"create",prompt:n});selected=null;render();status("Prompt saved");},"primary"));}
-function use(p){using=true;body.replaceChildren();body.append(btn("Back to library",render),el("h2",p.title));const values=Object.create(null), inputs=[];for(const k of C.variables(p.body)){const [l,i]=field(k,"",true);i.maxLength=C.LIMIT;body.append(l);inputs.push([k,i]);}
+function editor(p){body.append(btn("Back to library",()=>{selected=null;render();body.querySelector("input[type=search]")?.focus();}));const [a,title]=field("Title",p.title),[b,tags]=field("Tags (comma separated)",p.tags.join(", ")),[c,content]=field("Prompt · use {{variable}} for placeholders",p.body,true);const [f,folder]=field("Folder path (e.g. Development/Reviews)",p.folder||"");folder.maxLength=240;title.maxLength=120;content.maxLength=C.LIMIT;body.append(a,b,c,f,btn("Save prompt",async()=>{const n=C.normalize({...p,title:title.value,tags:tags.value.split(","),body:content.value,folder:folder.value});await persist(p.title?{kind:"edit",expected:p,prompt:n}:{kind:"create",prompt:n});selected=null;render();body.querySelector("input[type=search]")?.focus();status("Prompt saved");},"primary"));const target=p.title?content:title;target.focus({preventScroll:true});target.setSelectionRange(target.value.length,target.value.length);}
+function use(p){using=true;body.replaceChildren();body.append(btn("Back to library",()=>{render();body.querySelector("input[type=search]")?.focus();}),el("h2",p.title));const values=Object.create(null), inputs=[];for(const k of C.variables(p.body)){const [l,i]=field(k,"",true);i.maxLength=C.LIMIT;body.append(l);inputs.push([k,i]);}
  const [label,preview]=field("Preview / edit before inserting",p.body,true);body.append(label);const refresh=()=>{for(const [k,i] of inputs)values[k]=i.value;preview.value=C.fill(p.body,values);};for(const [,i] of inputs)i.addEventListener("input",refresh);if(inputs.length)refresh();
- body.append(btn("Copy and insert",()=>copyAndInsert(preview.value),"primary"),btn("Copy prompt",()=>copy(preview.value)));
+ body.append(btn("Copy and insert",()=>copyAndInsert(preview.value),"primary"),btn("Copy prompt",()=>copy(preview.value)));(inputs[0]?.[1]??preview).focus({preventScroll:true});
 }
 function composer(){
  const groups=['#prompt-textarea[contenteditable=true],textarea#prompt-textarea','form[data-chatgpt-composer] [contenteditable=true][role=textbox],form[data-chatgpt-composer] textarea','main form [contenteditable=true][role=textbox],main form textarea,[role=main] form [contenteditable=true][role=textbox],[role=main] form textarea'];

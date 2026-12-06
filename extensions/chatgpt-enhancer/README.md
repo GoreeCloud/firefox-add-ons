@@ -69,3 +69,7 @@ Founder-approved default title and body are exactly **Continue with advanced aut
 ## Project Instructions scope (0.2.21)
 
 Founder withdrew the instruction-revision feature. Removed its UI, formatter, request generation, clipboard handoff, runtime messaging, composer injection and special paste/undo behavior. Only the expanded native editor and advisory character counter remain (8,000 UTF-16 code units or lower native maxlength). Native editing and Save are untouched. The single built-in prompt, one-click copy/append, library storage, and normal Temporary Chat shortcut remain unchanged. Refresh existing ChatGPT tabs after replacing a temporary add-on.
+
+## Prompt editor keyboard focus (0.2.22 candidate)
+
+Editing an existing prompt focuses its body; creating a new prompt focuses its title. Preview focuses the first variable or preview text. Saving and returning to the list focus search. A narrowly scoped early capture guard protects native editing keystrokes in the focused extension text field from the site's type-to-compose handlers without canceling ordinary text editing, Tab or clipboard defaults. Escape closes the panel as before (except during IME composition). The guard does nothing when the page composer or another page control has focus. UI initialization still waits for document readiness. No new permissions or data changes; instruction revision stays removed. Controlled regression uses real untargeted keyboard actions against an early synthetic site listener, not forced focus via ElementSendKeys.

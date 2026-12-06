@@ -86,6 +86,23 @@ class Fixture(BaseHTTPRequestHandler):
             <main><form data-chatgpt-composer><textarea id=prompt-textarea>Preserve my unsent draft</textarea><button>Send</button></form>
             <button id=decoy type=button onclick="window.decoy++">Locked chats</button></main>
             <script>window.locked=window.temporary=window.decoy=window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();window.sent++}</script>"""
+        if self.path=="/focus":
+            body=b"""<!doctype html><meta charset=utf-8><title>Keyboard focus fixture</title>
+            <script>
+            window.redirects=0;window.sent=0;
+            // Reproduce a site-level type-to-compose listener installed before
+            // extension UI mount. A closed shadow root retargets events to host.
+            window.addEventListener('keydown',e=>{
+              const a=document.activeElement;
+              if(e.key.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
+                !a.matches('input,textarea,[contenteditable=true]')){
+                window.redirects++;document.querySelector('#prompt-textarea').focus();
+              }
+            },true);
+            </script>
+            <main><form><textarea id=prompt-textarea>Preserve draft</textarea><button>Send</button></form></main>
+            <button id=copy-fixture type=button onclick="navigator.clipboard.writeText(' pasted').then(()=>window.copied=true)">Copy synthetic text</button>
+            <script>document.querySelector('form').onsubmit=e=>{e.preventDefault();sent++}</script>"""
         if self.path=="/stale":
             body+=b"""<style>#gc-enhancer-host{pointer-events:none!important;transform:scale(.5)!important}</style>
             <button id=fixture-control type=button>Page control</button>
@@ -461,6 +478,52 @@ def quick_prompt_qualification(m,url):
     print("PASS contenteditable append retains original formatted node",flush=True)
 
 
+def prompt_focus_qualification(m,url):
+    m.call("WebDriver:Navigate",url=url+"focus")
+    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+    def click(sel):m.click(m.shadow_find(root,sel))
+    def value(sel):return m.call("WebDriver:GetElementProperty",id=m.shadow_find(root,sel),name="value")["value"]
+    def keys(*values):
+        actions=[]
+        for v in values:actions.extend([{"type":"keyDown","value":v},{"type":"keyUp","value":v}])
+        m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":actions}])
+        m.call("WebDriver:ReleaseActions")
+    def chord(k):
+        m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue009"},{"type":"keyDown","value":k},{"type":"keyUp","value":k},{"type":"keyUp","value":"\ue009"}]}])
+        m.call("WebDriver:ReleaseActions")
+    def clean():
+        assert m.js("return document.querySelector('#prompt-textarea').value")=="Preserve draft","Typing changed chat draft"
+        assert m.js("return window.redirects===0 && window.sent===0"),"Page intercepted extension typing"
+    click(".launcher");click("[data-action=more]");click("[data-action=edit]")
+    keys("!");clean()
+    assert value(".body textarea")=="Continue with advanced autonomy.!"
+    print("PASS edit opens focused prompt body; untargeted typing stays in editor",flush=True)
+    chord("a");keys(*"Revised", "\ue007", *"line")
+    assert value(".body textarea")=="Revised\nline"
+    m.click(m.find("#copy-fixture"));until(lambda:m.js("return window.copied===true"))
+    click(".body textarea");keys("\ue010");chord("v")
+    assert value(".body textarea").endswith(" pasted");clean()
+    click(".body button.primary")
+    until(lambda:m.shadow_find(root,"[data-action=use]"))
+    keys(*"Continue");assert value(".body input[type=search]")=="Continue";clean()
+    click(".toolbar button.primary");keys(*"New title")
+    assert value(".body label:nth-of-type(1) input")=="New title"
+    keys("\ue004",*"tag","\ue004",*"New body")
+    assert value(".body label:nth-of-type(2) input")=="tag"
+    assert value(".body textarea")=="New body";clean()
+    click(".body button.primary");until(lambda:m.shadow_find(root,".item"))
+    print("PASS save, search, new prompt, Tab navigation, multiline and native paste",flush=True)
+    click(".body input[type=search]");chord("a");keys("\ue003")
+    click(".item:first-child [data-action=more]");click(".item:first-child [data-action=preview]")
+    keys("!");assert value(".body textarea").endswith("!");clean()
+    keys("\ue00c")
+    until(lambda:m.call("WebDriver:GetElementAttribute",id=m.shadow_find(root,".launcher"),name="aria-expanded")["value"]=="false")
+    m.click(m.find("#prompt-textarea"));keys("x")
+    assert m.js("return document.querySelector('#prompt-textarea').value").endswith("x")
+    assert m.js("return window.sent===0")
+    print("PASS preview focus, Escape dismissal, ordinary composer typing unchanged",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
@@ -469,6 +532,7 @@ def main():
     parser.add_argument("--single-starter-predecessor",type=Path,help="Qualify one-time migration from actual 0.2.17 XPI")
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
+    parser.add_argument("--prompt-focus-qualification",action="store_true",help="Qualify real untargeted keyboard input in prompt editor against early site capture listener")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
     parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
     parser.add_argument("--quick-prompt-qualification",action="store_true",help="Test single-click prompt insertion and append in synthetic composers")
@@ -636,6 +700,12 @@ def main():
                     registry()
                     print("PASS signed restart without reinstall: content script, synthetic prompt, preference, package and signed state retained",flush=True)
                     return
+                if args.prompt_focus_qualification:
+                    installed=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+                    prompt_focus_qualification(m,url)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.accessibility_qualification:
                     installed=m.call("Addon:Install",path=str(xpi),temporary=True)
                     assert installed.get("value")==ADDON or installed.get("id")==ADDON
@@ -724,6 +794,7 @@ def main():
                     m.click(m.find("#save"))
                     assert m.js("return window.saved")==1
                     print("PASS accessible warning text and native Save at narrow viewport",flush=True)
+                    prompt_focus_qualification(m,url)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
                     return
                 if args.backup_qualification:
