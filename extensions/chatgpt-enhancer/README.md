@@ -3,7 +3,7 @@
 Independent Firefox WebExtension for chatgpt.com. Source candidate 0.2.4; not Mozilla signed or Stable. Firefox 139+.
 
 ## Use
-Open the Prompts launcher on ChatGPT, toolbar action, or Alt+Shift+G. Search six original starter templates, create and edit prompts, tag and favorite them, fill variables, preview, and insert without sending. Chat tools provide loaded-conversation outline/search, last response copy, plain-text export and composer focus. Settings provide reading controls and JSON backup/replace. Storage is local and not encrypted; no remote extension service, credentials, telemetry or private APIs. Only storage permission and chatgpt.com content script. Private browsing is disabled.
+Open the Prompts launcher on ChatGPT, toolbar action, or Alt+Shift+G. Search the single built-in prompt, create and edit prompts, tag and favorite them, fill variables, preview, and insert without sending. Chat tools provide loaded-conversation outline/search, last response copy, plain-text export and composer focus. Settings provide reading controls and JSON backup/replace. Storage is local and not encrypted; no remote extension service, credentials, telemetry or private APIs. Only storage permission and chatgpt.com content script. Private browsing is disabled.
 
 Load manifest.json temporarily via about:debugging#/runtime/this-firefox. Normal persistent installation requires Mozilla signing. Run node --test extensions/chatgpt-enhancer/tests/core.test.cjs from repository root. Use python3 tools/package_extension.py to create an unsigned XPI.
 
@@ -63,3 +63,7 @@ The toolbar and Alt+Shift+G operate on the current ChatGPT page. If the top-fram
 ## One-click prompt use (0.2.17 candidate)
 
 Select a prompt title to copy the saved text and insert it into the uniquely detected composer in one action. Nonempty drafts are preserved exactly, with two newlines before the prompt; selected text is not replaced. Successful insertion closes the library and focuses the composer. Clipboard failures are explicitly reported without suppressing a safe insertion. Missing, changed or length-limited composers are left untouched; no automatic submission or new permissions. Use More actions → Preview / fill variables to customize placeholders or review before copying and inserting. Direct selection uses the literal saved body, including placeholders. The direct Temporary Chat URL fix is retained.
+
+## Single built-in prompt (0.2.18 candidate)
+
+Founder-approved default title and body are exactly **Continue with advanced autonomy.** Fresh installations seed only that prompt. A serialized, one-time V3 migration removes only exact unmodified historical starter records. The previous autonomy template is shortened when its wording is untouched; its folder, tags, favorite and pin choices are retained. Edited prompts, favorited/pinned historical templates, custom folders, manually created prompts and independent duplicates are preserved. An intentionally deleted default is not re-created in an already initialized library. Historical definitions are retained only as migration comparison data, not offered as new built-ins. Existing storage format, backup and direct one-click insertion remain compatible.

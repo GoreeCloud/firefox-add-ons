@@ -1,7 +1,7 @@
 const {test}=require("node:test"), assert=require("node:assert/strict"), C=require("../core.js");
-test("starter library is valid",()=>{assert.equal(C.starters.length,21);C.starters.forEach(p=>assert.deepEqual(C.normalize(p),p));});
+test("starter library is valid",()=>{assert.equal(C.starters.length,1);assert.equal(C.starters[0].title,"Continue with advanced autonomy.");assert.equal(C.starters[0].body,"Continue with advanced autonomy.");C.starters.forEach(p=>assert.deepEqual(C.normalize(p),p));});
 test("variables deduplicate and render literally",()=>{assert.deepEqual(C.variables("{{topic}} {{topic}} {{other}}"),["topic","other"]);assert.equal(C.fill("{{topic}} {{other}}",{topic:"$& <script>"}),"$& <script> {{other}}");});
-test("search includes tags and favorites",()=>{assert.equal(C.filter(C.starters,"","Research",false).length,1);assert.equal(C.filter(C.starters,"","",true).length,0);});
+test("search includes tags and favorites",()=>{assert.equal(C.filter(C.starters,"","Autonomy",false).length,1);assert.equal(C.filter(C.starters,"","",true).length,0);});
 test("backup roundtrip and duplicate IDs",()=>{assert.deepEqual(C.parseBackup(C.backup(C.starters)),C.starters);assert.notEqual(C.parseBackup(C.backup([C.starters[0],C.starters[0]]))[1].id,C.starters[0].id);});
 test("rejects malformed and oversize data",()=>{assert.throws(()=>C.parseBackup('{"version":1,"prompts":[]}'));assert.throws(()=>C.parseBackup("x".repeat(1048577)));assert.throws(()=>C.normalize({title:"",body:"test"}));assert.throws(()=>C.normalize({title:"x",body:"x".repeat(20001)}));});
 
@@ -59,7 +59,7 @@ test("first mutation retains legacy prompts and never overwrites legacy keys",as
 });
 
 test("pin prioritizes filtered results and older backups default to unpinned",()=>{
- const p=C.starters[4];const next=C.mutate(C.starters,{kind:"pin",id:p.id,pinned:true});
+ const p=C.previousStarters[4];const next=C.mutate(C.previousStarters,{kind:"pin",id:p.id,pinned:true});
  assert.equal(C.filter(next,"","",false)[0].id,p.id);
  assert.equal(C.parseBackup(C.backup(next)).find(x=>x.id===p.id).pinned,true);
  assert.equal(C.normalize({title:"old",body:"old",id:"old"}).pinned,false);
@@ -75,7 +75,7 @@ test("duplicate preserves content but creates independent unpinned ID",()=>{
 });
 test("merge preserves existing items, skips identical IDs, remaps conflicting IDs",()=>{
  const p=C.starters[0], conflicting={...p,body:"Different body"};
- const next=C.mutate([p],{kind:"merge",prompts:[conflicting,C.starters[1]]});
+ const next=C.mutate([p],{kind:"merge",prompts:[conflicting,C.previousStarters[1]]});
  assert.equal(next.length,3);assert.deepEqual(next[2],p);
  assert.notEqual(next[0].id,p.id);assert.equal(next[0].body,"Different body");
  assert.equal(C.mutate([p],{kind:"merge",prompts:[p]}).length,1);
@@ -83,8 +83,8 @@ test("merge preserves existing items, skips identical IDs, remaps conflicting ID
 
 test("nested folder paths normalize, group descendants and roundtrip",()=>{
  const a=C.normalize({...C.starters[0],folder:" Work / Reviews "});
- const b=C.normalize({...C.starters[1],folder:"Work/Design"});
- const c=C.normalize({...C.starters[2],folder:""});
+ const b=C.normalize({...C.previousStarters[1],folder:"Work/Design"});
+ const c=C.normalize({...C.previousStarters[2],folder:""});
  assert.equal(a.folder,"Work/Reviews");
  assert.deepEqual(C.folders([a,b,c]),["Work","Work/Design","Work/Reviews"]);
  assert.equal(C.filter([a,b,c],"","",false,"Work").length,2);
@@ -185,7 +185,7 @@ test("background rejects foreign IDs, frames, origins and malformed senders befo
 });
 test("background allows scoped top-frame request and rejects invalid mutations without writes",async()=>{
  const b=backgroundFixture(),send=op=>b.message({type:"gc-library-mutate",op},trustedSender);
- assert.equal((await send({kind:"initialize"})).prompts.length,21);
+ assert.equal((await send({kind:"initialize"})).prompts.length,1);
  const snapshot=structuredClone(b.data),before=b.counts().writes;
  for(const op of [null,{}, {kind:"unknown"},{kind:"preference",key:"__proto__",value:true},
   {kind:"preference",key:"wide",value:"false"},{kind:"create",prompt:{id:"bad",title:"",body:"x"}}]){
@@ -295,4 +295,32 @@ test("Temporary Chat reports a failed tab creation without retrying",async()=>{
 });
 test("obsolete Locked chats command is inert",async()=>{
  const b=backgroundFixture();await b.command("open-locked-chats");assert.deepEqual(b.calls,[]);
+});
+
+test("V3 replaces untouched long autonomy text and removes only exact retired V2 defaults",()=>{
+ const edited={...C.previousStarters[1],body:"My wording"};
+ const pinned={...C.previousStarters[2],pinned:true};
+ const favorite={...C.previousStarters[3],favorite:true};
+ const custom=C.normalize({id:"custom",title:"Mine",body:"Private text"});
+ const autonomy={...C.previousStarters[0],pinned:true};
+ const data={key:[autonomy,edited,pinned,favorite,custom,...C.previousStarters.slice(4)],[C.PREVIOUS_REV]:true};
+ const before=structuredClone(data);
+ const next=C.upgradeCatalog(data,"key");
+ assert.deepEqual(next,[{...autonomy,title:"Continue with advanced autonomy.",body:"Continue with advanced autonomy."},edited,pinned,favorite,custom]);
+ assert.deepEqual(data,before);
+});
+test("V3 preserves an edited autonomy prompt and does not resurrect a deleted one",()=>{
+ const custom={...C.previousStarters[0],body:"My customized autonomy",title:"My title",folder:"Personal"};
+ assert.deepEqual(C.upgradeCatalog({key:[custom,...C.previousStarters.slice(1)],[C.PREVIOUS_REV]:true},"key"),[custom]);
+ assert.deepEqual(C.upgradeCatalog({key:[],[C.PREVIOUS_REV]:true},"key"),[]);
+});
+test("V3 initializes fresh and persists migration once without reseeding on downgrade",async()=>{
+ const data={key:structuredClone(C.previousStarters),[C.PREVIOUS_REV]:true};let writes=0;
+ const write=C.writer({async get(){return structuredClone(data)},async set(v){writes++;Object.assign(data,structuredClone(v))}},"key");
+ assert.deepEqual(await write({kind:"initialize"}),C.starters);
+ assert.deepEqual(await write({kind:"initialize"}),C.starters);
+ assert.equal(writes,1);assert.equal(data[C.PREVIOUS_REV],true);assert.equal(data[C.STARTER_REV],true);
+ await write({kind:"delete",expected:data.key[0]});
+ assert.deepEqual(await write({kind:"initialize"}),[]);
+ assert.deepEqual(C.upgradeCatalog({},"key"),C.starters);
 });

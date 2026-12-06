@@ -462,7 +462,7 @@ def quick_prompt_qualification(m,url):
     select()
     until(lambda:m.js("return document.querySelector('#prompt-textarea').value.length>0"))
     prompt=m.js("return document.querySelector('#prompt-textarea').value")
-    assert prompt.startswith("Continue with advanced autonomy")
+    assert prompt=="Continue with advanced autonomy."
     notice=m.shadow_find(root,".dock-notice")
     feedback=until(lambda:m.call("WebDriver:GetElementText",id=notice)["value"])
     assert feedback in ("Copied and inserted. Review before sending.","Inserted; clipboard unavailable. Review before sending."),feedback
@@ -492,6 +492,7 @@ def main():
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
     parser.add_argument("--workdir",type=Path,required=True,help="Existing private directory accessible to Firefox")
     parser.add_argument("--upgrade",action="store_true",help="Seed historical storage with a synthetic same-ID predecessor")
+    parser.add_argument("--single-starter-predecessor",type=Path,help="Qualify one-time migration from actual 0.2.17 XPI")
     parser.add_argument("--catalog-predecessor",type=Path,help="Test actual prior XPI catalog upgrade independently")
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
@@ -696,7 +697,7 @@ def main():
                     assert attr("dialog","aria-describedby")=="gc-dialog-text"
                     key("dialog .row button:first-child","\ue00c")
                     until(lambda:attr("dialog","open") is None)
-                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(root,".body > small"))["value"]=="21 prompts"
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(root,".body > small"))["value"]=="1 prompts"
                     print("PASS keyboard delete confirmation and Escape cancellation",flush=True)
                     key(".item:first-child [data-action=more]","\ue007")
                     until(lambda:attr(".item:first-child [data-action=more]","aria-expanded")=="false")
@@ -716,15 +717,15 @@ def main():
                     until(lambda:"Pinned" not in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item:first-child strong"))["value"])
                     print("PASS pin/unpin retains action focus",flush=True)
                     key(".item:first-child [data-action=duplicate]","\ue007")
-                    until(lambda:count_is(22))
+                    until(lambda:count_is(2))
                     enter_current()
-                    until(lambda:count_is(23))
+                    until(lambda:count_is(3))
                     print("PASS duplicate retains action focus",flush=True)
                     # Duplication may reorder rows; only the disclosed row has a delete action.
                     key(".library-list [data-action=delete]","\ue007")
                     until(lambda:attr("dialog","open") is not None)
                     key("dialog .row button:last-child","\ue007")
-                    until(lambda:count_is(22))
+                    until(lambda:count_is(2))
                     m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"z"},{"type":"keyUp","value":"z"}]}])
                     value=m.call("WebDriver:GetElementProperty",id=m.shadow_find(root,'input[data-focus="search"]'),name="value")["value"]
                     assert value=="z",value
@@ -873,6 +874,54 @@ def main():
                     print("PASS navigation and reopening",flush=True)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
                     return
+                if args.single_starter_predecessor:
+                    prev=work/"previous.xpi";prev.write_bytes(args.single_starter_predecessor.read_bytes())
+                    installed=m.call("Addon:Install",path=str(prev),temporary=True)
+                    assert installed.get("value")==ADDON or installed.get("id")==ADDON
+                    def open_library():
+                        m.call("WebDriver:Navigate",url=url)
+                        r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                        m.click(m.shadow_find(r,".launcher"))
+                        return r
+                    def count(r,n):
+                        return m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]==f"{n} prompts"
+                    def titles(r):
+                        es=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=r,using="css selector",value=".item strong")
+                        if isinstance(es,dict):es=es["value"]
+                        return [m.call("WebDriver:GetElementText",id=e[ELEMENT])["value"] for e in es]
+                    r=open_library();assert count(r,21)
+                    m.click(m.shadow_find(r,'[data-prompt-id="gc-continue-autonomous"] [data-action=more]'))
+                    m.click(m.shadow_find(r,'[data-prompt-id="gc-continue-autonomous"] [data-action=pin]'))
+                    until(lambda:"Pinned" in titles(r)[0])
+                    m.click(m.shadow_find(r,'[data-prompt-id="gc-continue-parallel"] [data-action=favorite]'))
+                    m.click(m.shadow_find(r,'[data-prompt-id="gc-implement-features"] [data-action=more]'))
+                    m.click(m.shadow_find(r,'[data-prompt-id="gc-implement-features"] [data-action=edit]'))
+                    field=m.shadow_find(r,".body label input")
+                    m.call("WebDriver:ElementClear",id=field)
+                    m.call("WebDriver:ElementSendKeys",id=field,text="Customized starter")
+                    m.click(m.shadow_find(r,".body button.primary"))
+                    until(lambda:"Customized starter" in titles(r))
+                    m.click(m.shadow_find(r,".toolbar button.primary"))
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(r,".body label input"),text="Owner custom prompt")
+                    m.call("WebDriver:ElementSendKeys",id=m.shadow_find(r,".body textarea"),text="Synthetic custom body")
+                    m.click(m.shadow_find(r,".body button.primary"))
+                    until(lambda:count(r,22))
+                    m.call("Addon:Install",path=str(xpi),temporary=True)
+                    r=open_library();until(lambda:count(r,4))
+                    expected={"Pinned · Continue with advanced autonomy.","Continue intelligently in parallel","Customized starter","Owner custom prompt"}
+                    assert set(titles(r))==expected,titles(r)
+                    assert m.call("WebDriver:GetElementAttribute",id=m.shadow_find(r,'[data-prompt-id="gc-continue-parallel"] [data-action=favorite]'),name="aria-pressed")["value"]=="true"
+                    m.click(m.shadow_find(r,'[data-prompt-id="gc-continue-autonomous"] [data-action=use]'))
+                    until(lambda:m.js("return document.querySelector('#prompt-textarea').value")== "Continue with advanced autonomy.")
+                    assert m.js("return window.sent===0")
+                    r=open_library();assert set(titles(r))==expected
+                    m.call("Addon:Install",path=str(prev),temporary=True)
+                    r=open_library();assert set(titles(r))==expected
+                    m.call("Addon:Install",path=str(xpi),temporary=True)
+                    r=open_library();assert set(titles(r))==expected
+                    print("PASS actual 0.2.17 upgrade, exact default, 18 untouched retired starters removed, three customized prompts retained, pin/favorite preserved, reload and downgrade/re-upgrade no reseeding",flush=True)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.catalog_predecessor:
                     prev=work/"previous.xpi";prev.write_bytes(args.catalog_predecessor.read_bytes())
                     installed=m.call("Addon:Install",path=str(prev),temporary=True)
@@ -898,13 +947,13 @@ def main():
                     m.call("WebDriver:Navigate",url=url)
                     r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
                     m.click(m.shadow_find(r,".launcher"))
-                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="23 prompts"
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="3 prompts"
                     elements=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=r,using="css selector",value=".item strong")
                     if isinstance(elements,dict):elements=elements["value"]
                     titles=[m.call("WebDriver:GetElementText",id=e[ELEMENT])["value"] for e in elements]
-                    assert "Owner custom prompt" in titles and "Customized original" in titles and "Continue with advanced autonomy" in titles
+                    assert "Owner custom prompt" in titles and "Customized original" in titles and "Continue with advanced autonomy." in titles
                     assert not any(t in titles for t in ["Improve writing","Code review","Project plan","Research brief","Summarize"])
-                    print("PASS catalog migration: 21 new + two preserved, five unmodified old removed",flush=True)
+                    print("PASS catalog migration: one new + two preserved, five unmodified old removed",flush=True)
                     assert m.js("return document.documentElement.classList.contains('gc-wide') && document.documentElement.classList.contains('gc-wrap')")
                     m.click(m.shadow_find(r,'nav button[data-view="settings"]'))
                     for n in (1,2):
@@ -917,7 +966,7 @@ def main():
                     m.call("WebDriver:Refresh")
                     r=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
                     m.click(m.shadow_find(r,".launcher"))
-                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="23 prompts"
+                    assert m.call("WebDriver:GetElementText",id=m.shadow_find(r,".body > small"))["value"]=="3 prompts"
                     assert m.js("return !document.documentElement.classList.contains('gc-wide') && document.documentElement.classList.contains('gc-wrap')")
                     print("PASS explicit reading opt-out and one-time catalog persist",flush=True)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)

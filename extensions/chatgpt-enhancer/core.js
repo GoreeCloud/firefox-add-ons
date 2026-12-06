@@ -10,7 +10,8 @@
     ["Research brief", "Research", "Research {{topic}}. Distinguish verified facts, assumptions, and unknowns. Cite reliable sources when available."],
     ["Summarize", "Productivity", "Summarize {{text}} into key points, decisions, and next actions."]
   ].map(([title, tags, body], i) => ({id:"starter-"+i,title,tags:[tags],body,favorite:false,pinned:false,folder:""}));
-  const starters = [
+  // Historical catalog retained solely for exact-match migration of old defaults.
+  const previousStarters = [
     ["continue-autonomous", "Continue with advanced autonomy", "Operations/Execution", "Autonomy", "Continue with advanced autonomy. Inspect current verified state, resolve blockers, prioritize by impact and risk, execute independent work in parallel where supported, validate results, synchronize relevant records, and report evidence, limitations, and next priorities. Do not bypass approvals or security boundaries."],
     ["continue-parallel", "Continue intelligently in parallel", "Operations/Execution", "Autonomy", "Continue intelligently in parallel, maximizing safe concurrent execution and overall progress. Reuse working systems, verify dependencies, finish actionable priorities, and synchronize only verified changes."],
     ["implement-features", "Implement more features", "Development/Implementation", "Development", "Implement the next high-value features and capabilities for the current GoreeCloud project. Inspect existing code, docs, tasks and tests first; preserve compatibility, integrate MIPS appropriately, test and document the changes."],
@@ -33,7 +34,8 @@
     ["release", "Prepare official signed release", "Release/Distribution", "Release", "Review the verified release gates, version, provenance, licenses, package integrity and signing requirements. Qualify upgrades, restart, recovery and installation on authorized targets. Publish only when required approvals and evidence are satisfied; retain rollback artifacts and synchronize documentation."],
     ["recovery", "Verify backups and recovery", "Infrastructure/Recovery", "Recovery", "Inspect relevant backups, retention and integrity. Perform an isolated restore with least privilege and independently verify restored data and application behavior. Preserve production, report evidence and gaps, and document the recovery procedure."],
   ].map(([id,title,folder,tag,body])=>({id:"gc-"+id,title,folder,tags:[tag],body,favorite:false,pinned:false}));
-  const STARTER_REV="gcStarterCatalogV2", PREF="gcPreferencesV1";
+  const starters=[{...previousStarters[0],title:"Continue with advanced autonomy.",body:"Continue with advanced autonomy.",tags:[...previousStarters[0].tags]}];
+  const PREVIOUS_REV="gcStarterCatalogV2", STARTER_REV="gcStarterCatalogV3", PREF="gcPreferencesV1";
   function preferences(raw){return {wide:typeof raw?.wide==="boolean"?raw.wide:true,wrap:typeof raw?.wrap==="boolean"?raw.wrap:true,projectEditor:typeof raw?.projectEditor==="boolean"?raw.projectEditor:true};}
   function folderPath(value){
     if(value===undefined||value==="")return "";
@@ -156,10 +158,17 @@
   function upgradeCatalog(data,key){
     const items=fromStorage(data,key);
     if(data[STARTER_REV]===true)return items;
-    const old=new Map(retiredStarters.map(p=>[p.id,JSON.stringify(normalize(p))]));
-    const keep=items.filter(p=>old.get(p.id)!==JSON.stringify(p));
+    const retired=new Map([...retiredStarters,...previousStarters.slice(1)].map(p=>[p.id,JSON.stringify(normalize(p))]));
+    const keep=items.filter(p=>retired.get(p.id)!==JSON.stringify(p)).map(p=>{
+      const prior=previousStarters[0];
+      if(p.id===prior.id&&p.title===prior.title&&p.body===prior.body)
+        return {...p,title:starters[0].title,body:starters[0].body};
+      return p;
+    });
     const ids=new Set(keep.map(p=>p.id));
-    const next=[...keep,...starters.filter(p=>!ids.has(p.id)).map(p=>({...p,tags:[...p.tags]}))];
+    // A previously initialized library may have intentionally deleted its default.
+    // Do not resurrect it. Older/pre-catalog libraries receive the sole starter.
+    const next=[...keep,...(data[PREVIOUS_REV]===true?[]:starters.filter(p=>!ids.has(p.id)).map(p=>({...p,tags:[...p.tags]})))];
     if(next.length>MAX)throw Error("Starter upgrade exceeds library limit; export and reduce library before retrying");
     backup(next);return next;
   }
@@ -167,7 +176,7 @@
     let queue=Promise.resolve();
     return op=>{
       const result=queue.then(async()=>{
-        const data=await storage.get([key,LEGACY,STARTER_REV,PREF]);
+        const data=await storage.get([key,LEGACY,PREVIOUS_REV,STARTER_REV,PREF]);
         if(op?.kind==="preference"){
           if(!["wide","wrap","projectEditor"].includes(op.key)||typeof op.value!=="boolean")throw Error("Invalid preference");
           const prefs={...preferences(data[PREF]),[op.key]:op.value};
@@ -176,7 +185,7 @@
         const items=upgradeCatalog(data,key);
         if(op?.kind==="initialize"&&data[STARTER_REV]===true)return items;
         const next=op?.kind==="initialize"?items:mutate(items,op);
-        await storage.set({[key]:next,[STARTER_REV]:true});
+        await storage.set({[key]:next,[PREVIOUS_REV]:true,[STARTER_REV]:true});
         return next;
       });
       queue=result.catch(()=>{});
@@ -221,6 +230,6 @@
     if(rect.bottom+gap+height<=viewportHeight-margin)return {left,top:rect.bottom+gap,placement:"below"};
     return null;
   }
-  const api={formatInstructions,instructionLimit,instructionRevisionPrompt,dockPosition,MAX,LIMIT,LEGACY,STARTER_REV,PREF,retiredStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
+  const api={formatInstructions,instructionLimit,instructionRevisionPrompt,dockPosition,MAX,LIMIT,LEGACY,STARTER_REV,PREF,PREVIOUS_REV,retiredStarters,previousStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);
