@@ -27,7 +27,7 @@
     },
     "start-temporary-chat": {
       "suggested_key": {
-        "default": "Alt+Shift+T"
+        "default": "Alt+Shift+L"
       },
       "description": "Start a native ChatGPT Temporary Chat in a new tab"
     }

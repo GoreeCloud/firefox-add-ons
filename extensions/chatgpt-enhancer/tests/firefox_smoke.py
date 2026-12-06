@@ -500,7 +500,7 @@ def main():
                     m.click(m.find("#prompt-textarea"))
                     source=m.call("WebDriver:GetWindowHandle")["value"]
                     before=set(handles())
-                    native_shortcut(window,key=0x74)
+                    native_shortcut(window,key=0x6c)
                     new=until(lambda:(set(handles())-before) or None)
                     assert len(new)==1
                     m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
@@ -510,7 +510,7 @@ def main():
                     m.call("WebDriver:SwitchToWindow",handle=source)
                     assert set(handles())==before
                     assert m.js("return window.locked===0 && window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
-                    print("PASS actual native Alt+Shift+T starts Temporary Chat in new tab and preserves source draft",flush=True)
+                    print("PASS actual native Alt+Shift+L starts Temporary Chat in new tab and preserves source draft",flush=True)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
                     return
                 if args.persistent_qualification:

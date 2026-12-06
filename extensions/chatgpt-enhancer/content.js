@@ -122,11 +122,11 @@ function activateTemporary(){
 }
 async function startTemporary(){
  // A content-page script cannot use the extension as an arbitrary tab opener.
- if(!navigator.userActivation?.isActive){dockMessage("Use the Temporary Chat button or Alt+Shift+T.");return;}
+ if(!navigator.userActivation?.isActive){dockMessage("Use the Temporary Chat button or Alt+Shift+L.");return;}
  const result=await browser.runtime.sendMessage({type:"gc-start-temporary-chat"});
  if(!result?.ok&&!result?.opened){const msg=result?.error||"Temporary Chat unavailable";if(panel.hidden)dockMessage(msg);else status(msg);}
 }
-const temporaryShortcut=iconButton("Start Temporary Chat (Alt+Shift+T)",["M3 10h18M5 10l2-6h10l2 6","M3 15h2m6 0h2m6 0h2","M5 15a3 3 0 1 0 6 0m2 0a3 3 0 1 0 6 0"],startTemporary);
+const temporaryShortcut=iconButton("Start Temporary Chat (Alt+Shift+L)",["M3 10h18M5 10l2-6h10l2 6","M3 15h2m6 0h2m6 0h2","M5 15a3 3 0 1 0 6 0m2 0a3 3 0 1 0 6 0"],startTemporary);
 temporaryShortcut.classList.add("temporary-shortcut");dock.insertBefore(temporaryShortcut,dockNotice);
 let dockFrame=0,observedAnchor=null,anchorResize=null,dockObserver=null;
 function scheduleDock(){if(!dockFrame)dockFrame=requestAnimationFrame(()=>{dockFrame=0;placeDock();});}
