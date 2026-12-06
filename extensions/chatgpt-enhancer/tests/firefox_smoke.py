@@ -452,6 +452,41 @@ def temporary_safety_qualification(m,url):
     Fixture.temporary_case="normal"
 
 
+def quick_prompt_qualification(m,url):
+    m.call("WebDriver:Navigate",url=url+"shortcuts")
+    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+    def select():
+        m.click(m.shadow_find(root,".launcher"))
+        m.click(m.shadow_find(root,".item [data-action=use]"))
+    m.js("document.querySelector('#prompt-textarea').value=''")
+    select()
+    until(lambda:m.js("return document.querySelector('#prompt-textarea').value.length>0"))
+    prompt=m.js("return document.querySelector('#prompt-textarea').value")
+    assert prompt.startswith("Continue with advanced autonomy")
+    notice=m.shadow_find(root,".dock-notice")
+    feedback=until(lambda:m.call("WebDriver:GetElementText",id=notice)["value"])
+    assert feedback in ("Copied and inserted. Review before sending.","Inserted; clipboard unavailable. Review before sending."),feedback
+    print("PASS one-click empty composer insertion; clipboard feedback: "+feedback,flush=True)
+    m.js("const n=document.querySelector('#prompt-textarea');n.value='Existing draft  ';n.setSelectionRange(0,3);")
+    select()
+    until(lambda:m.js("return document.querySelector('#prompt-textarea').value")== "Existing draft  \n\n"+prompt)
+    assert m.js("return window.sent===0")
+    print("PASS append at end despite selected text; whitespace preserved; no send",flush=True)
+    m.js("const n=document.querySelector('#prompt-textarea');n.value='Keep';n.maxLength=5;")
+    select()
+    until(lambda:"length limit exceeded" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".status"))["value"])
+    assert m.js("return document.querySelector('#prompt-textarea').value")== "Keep"
+    print("PASS native length limit preserves draft",flush=True)
+    m.call("WebDriver:Navigate",url=url+"modern")
+    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+    m.js("const n=document.querySelector('[contenteditable]');n.innerHTML='<strong>Formatted draft</strong>';n.focus();const r=document.createRange();r.selectNodeContents(n);getSelection().removeAllRanges();getSelection().addRange(r);")
+    select()
+    until(lambda:m.js("return document.querySelector('[contenteditable]').innerText.includes(arguments[0])",prompt))
+    assert m.js("return document.querySelector('[contenteditable] strong').textContent")== "Formatted draft"
+    assert m.js("return document.querySelector('[contenteditable]').innerText.startsWith('Formatted draft')")
+    print("PASS contenteditable append retains original formatted node",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
@@ -461,6 +496,7 @@ def main():
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
     parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
+    parser.add_argument("--quick-prompt-qualification",action="store_true",help="Test single-click prompt insertion and append in synthetic composers")
     parser.add_argument("--temporary-safety-qualification",action="store_true",help="Test synthetic ambiguous, already-active, hidden, unknown and draft-bearing Temporary Chat destinations")
     parser.add_argument("--project-workflow-qualification",action="store_true",help="Qualify revision and composer shortcuts in isolated synthetic fixtures")
     parser.add_argument("--resource-qualification",action="store_true",help="Compare isolated browser baseline to candidate with synthetic fixture and provisional budgets")
@@ -505,6 +541,12 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.quick_prompt_qualification:
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    quick_prompt_qualification(m,url)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.temporary_safety_qualification:
                     result=m.call("Addon:Install",path=str(xpi),temporary=True)
                     assert result.get("value")==ADDON or result.get("id")==ADDON
@@ -923,9 +965,9 @@ def main():
                 if args.upgrade:
                     assert "Explain legacy" in m.call("WebDriver:GetElementText",id=m.shadow_find(root,".item strong"))["value"]
                     print("PASS actual temporary upgrade reads historical snippet",flush=True)
-                # Select first starter or legacy prompt, open preview and insert without submitting.
+                # One click copies and inserts the first prompt without submitting.
                 m.click(m.shadow_find(root,".item [data-action=use]"))
-                m.click(m.shadow_find(root,".body button.primary"))
+                until(lambda:m.js("return document.querySelector('#prompt-textarea').value.length>0"))
                 assert ("Explain" if args.upgrade else "Continue with advanced autonomy") in m.js("return document.querySelector('#prompt-textarea').value")
                 assert m.js("return window.sent") == 0
                 print("PASS composer insertion without sending",flush=True)
@@ -1038,16 +1080,9 @@ def main():
                 print("PASS role-main assistant-only outline excludes hidden and nested duplicates",flush=True)
                 m.click(m.shadow_find(active,'nav button[data-view="library"]'))
                 m.click(m.shadow_find(active,".item [data-action=use]"))
-                m.click(m.shadow_find(active,".body button.primary"))
-                assert m.shadow_find(active,"dialog[open]")
-                m.click(m.shadow_find(active,"dialog .row button:first-child"))
-                until(lambda:m.call("WebDriver:GetElementAttribute",id=m.shadow_find(active,"dialog"),name="open")["value"] is None)
-                assert m.js("return document.querySelector('#prompt-textarea').value")=="Existing draft"
-                m.click(m.shadow_find(active,".body button.primary"))
-                m.click(m.shadow_find(active,"dialog .row button:last-child"))
-                until(lambda:m.js("return document.querySelector('#prompt-textarea').value.startsWith('Existing draft\\n\\nSynthetic content only')"))
+                until(lambda:m.js("return document.querySelector('#prompt-textarea').value==='Existing draft\\n\\nSynthetic content only'"))
                 assert m.js("return window.sent")==0
-                print("PASS draft append confirmation preserves existing text and never sends",flush=True)
+                print("PASS one-click draft append preserves existing text and never sends",flush=True)
                 m.call("WebDriver:Navigate",url=url+"modern")
                 active=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
                 m.click(m.shadow_find(active,".launcher"))

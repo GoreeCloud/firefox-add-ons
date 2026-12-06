@@ -182,7 +182,7 @@ function library(){
  count.textContent=items.length+" prompts";if(!items.length)list.append(el("p","No matching prompts","empty"));
  for(const p of items){
   const item=el("article",null,"item"),top=el("div",null,"prompt-main");
-  const open=btn(null,()=>use(p),"prompt-select");open.dataset.action="use";open.setAttribute("aria-label","Use prompt: "+p.title);
+  const open=btn(null,()=>copyAndInsert(p.body),"prompt-select");open.dataset.action="use";open.setAttribute("aria-label","Use prompt: "+p.title);open.title="Copy and append to composer";
   const label=el("span",null,"prompt-label");label.append(el("strong",(p.pinned?"Pinned · ":"")+p.title),el("small",p.folder||p.tags.join(" · ")||"Unfiled"));open.append(label);
   const favorite=iconButton(p.favorite?"Remove favorite":"Add favorite",["m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"],async()=>{await persist({kind:"favorite",id:p.id});refreshLibrary();},p.favorite);favorite.dataset.action="favorite";
   const more=iconButton("More actions: "+p.title,["M5 12h.01M12 12h.01M19 12h.01"],()=>{expandedPrompt=expandedPrompt===p.id?null:p.id;draw();});
@@ -192,6 +192,7 @@ function library(){
    const detail=el("div",null,"prompt-detail");detail.append(el("p",p.body));item.append(detail);
    const actions=el("div",null,"prompt-actions");
    const add=(key,label,fn)=>{const button=btn(label,fn);button.dataset.action=key;actions.append(button);};
+   add("preview","Preview / fill variables",()=>use(p));
    add("edit","Edit",()=>{selected={...p};render();});
    add("pin",p.pinned?"Unpin":"Pin",async()=>{await persist({kind:"pin",id:p.id,pinned:!p.pinned});refreshLibrary();status(p.pinned?"Prompt unpinned":"Prompt pinned");});
    add("duplicate","Duplicate",async()=>{await persist({kind:"duplicate",expected:p});refreshLibrary();status("Prompt duplicated");});
@@ -207,7 +208,7 @@ function library(){
 function editor(p){body.append(btn("Back to library",()=>{selected=null;render();}));const [a,title]=field("Title",p.title),[b,tags]=field("Tags (comma separated)",p.tags.join(", ")),[c,content]=field("Prompt · use {{variable}} for placeholders",p.body,true);const [f,folder]=field("Folder path (e.g. Development/Reviews)",p.folder||"");folder.maxLength=240;title.maxLength=120;content.maxLength=C.LIMIT;body.append(a,b,c,f,btn("Save prompt",async()=>{const n=C.normalize({...p,title:title.value,tags:tags.value.split(","),body:content.value,folder:folder.value});await persist(p.title?{kind:"edit",expected:p,prompt:n}:{kind:"create",prompt:n});selected=null;render();status("Prompt saved");},"primary"));}
 function use(p){using=true;body.replaceChildren();body.append(btn("Back to library",render),el("h2",p.title));const values=Object.create(null), inputs=[];for(const k of C.variables(p.body)){const [l,i]=field(k,"",true);i.maxLength=C.LIMIT;body.append(l);inputs.push([k,i]);}
  const [label,preview]=field("Preview / edit before inserting",p.body,true);body.append(label);const refresh=()=>{for(const [k,i] of inputs)values[k]=i.value;preview.value=C.fill(p.body,values);};for(const [,i] of inputs)i.addEventListener("input",refresh);if(inputs.length)refresh();
- body.append(btn("Insert into composer",async()=>{if(!preview.value.trim())throw Error("Prompt is empty");if(preview.value.length>100000)throw Error("Rendered prompt is too long");if(await insert(preview.value))toggle(false);},"primary"),btn("Copy prompt",()=>copy(preview.value)));
+ body.append(btn("Copy and insert",()=>copyAndInsert(preview.value),"primary"),btn("Copy prompt",()=>copy(preview.value)));
 }
 function composer(){
  const groups=['#prompt-textarea[contenteditable=true],textarea#prompt-textarea','form[data-chatgpt-composer] [contenteditable=true][role=textbox],form[data-chatgpt-composer] textarea','main form [contenteditable=true][role=textbox],main form textarea,[role=main] form [contenteditable=true][role=textbox],[role=main] form textarea'];
@@ -217,7 +218,47 @@ function composer(){
  }
  return null;
 }
-async function insert(text){const node=composer();if(!node||node.closest("#gc-enhancer-host"))throw Error("ChatGPT composer not found. Copy the prompt instead.");const old=node.value??node.innerText??"";if(old.trim()){if(!await confirmAction("Append to draft?","Your existing draft will be retained. Review the combined prompt before sending.","Append")){status("Draft unchanged");return false;}if(composer()!==node||(node.value??node.innerText??"")!==old)throw Error("Draft changed; review and retry");}node.focus();if(node instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set;setter.call(node,old.trim()?old+"\n\n"+text:text);node.dispatchEvent(new Event("input",{bubbles:true}));}else{const r=document.createRange();r.selectNodeContents(node);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);if(!document.execCommand("insertText",false,(old.trim()?"\n\n":"")+text))throw Error("Insertion unavailable. Copy the prompt instead.");}status("Inserted; review before sending.");return true;}
+// One explicit selection, one clipboard write and at most one draft mutation.
+let inserting=false;
+const draftText=node=>node instanceof HTMLTextAreaElement?node.value:node.innerText??"";
+async function copyAndInsert(text){
+ if(inserting)return;
+ if(typeof text!=="string"||!text.trim())throw Error("Prompt is empty");
+ if(text.length>100000)throw Error("Rendered prompt is too long");
+ inserting=true;
+ const node=composer(), source=location.href, original=node?draftText(node):null;
+ let copied=false;
+ try{
+  try{await navigator.clipboard.writeText(text);copied=true;}catch{}
+  const prefix=copied?"Copied. ":"Clipboard unavailable. ";
+  if(!node||!node.isConnected||composer()!==node||location.href!==source||draftText(node)!==original){
+   status(prefix+"Composer unavailable or changed; draft untouched.");return;
+  }
+  const suffix=(original.length?"\n\n":"")+text;
+  if(node instanceof HTMLTextAreaElement&&node.maxLength>=0&&original.length+suffix.length>node.maxLength){
+   status(prefix+"Composer length limit exceeded; draft untouched.");return;
+  }
+  node.focus();
+  if(!node.isConnected||composer()!==node||location.href!==source||draftText(node)!==original){
+   status(prefix+"Composer changed; draft untouched.");return;
+  }
+  if(node instanceof HTMLTextAreaElement){
+   const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set;
+   setter.call(node,original+suffix);
+   node.setSelectionRange(node.value.length,node.value.length);
+   node.dispatchEvent(new Event("input",{bubbles:true}));
+   if(node.value!==original+suffix){status(prefix+"Composer changed after insertion; review before sending.");return;}
+  }else{
+   const range=document.createRange();range.selectNodeContents(node);range.collapse(false);
+   const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+   if(!document.execCommand("insertText",false,suffix)){
+    status(prefix+"Insertion unavailable; review the draft.");return;
+   }
+  }
+  closePanel(false);node.focus();
+  dockMessage(copied?"Copied and inserted. Review before sending.":"Inserted; clipboard unavailable. Review before sending.");
+ }finally{inserting=false;}
+}
 async function copy(text){try{await navigator.clipboard.writeText(text);status("Copied");}catch{throw Error("Clipboard unavailable; select text and copy manually.");}}
 function messages(){return globalThis.GCConversation.scan(document);}
 function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=el("a");a.href=url;a.download=name;shadow.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
