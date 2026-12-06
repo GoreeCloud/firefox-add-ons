@@ -35,6 +35,7 @@ css.textContent=[
  ,
 "/* Neutral gc-ui tokens and glyphs: 0e11c62 (MIT). */ nav{gap:0;padding:0 16px;border-bottom:1px solid var(--line)}nav button{background:transparent;border:0;border-radius:0;border-bottom:2px solid transparent;min-height:44px}nav [aria-pressed=true]{border:0;border-bottom:2px solid var(--accent);color:var(--fg)}.body{padding:12px 16px}.library-list{display:block;margin-top:6px;border-top:1px solid var(--line)}.library-list .item{padding:8px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;display:block}.prompt-main{display:flex;align-items:center;gap:4px}.prompt-select{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;background:transparent;border:0;text-align:left;padding:4px 6px;border-radius:12px}.prompt-select:hover,.icon-button:hover{background:var(--soft)}.prompt-label{min-width:0;flex:1;display:grid;gap:3px}.prompt-label strong,.prompt-label small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}.prompt-label small{font-weight:400}.icon-button{width:44px;min-width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;border:0;border-radius:12px}.icon-button svg,.prompt-select svg{width:20px;height:20px;flex-shrink:0}.icon-button[aria-pressed=true] svg{fill:currentColor}.prompt-actions{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0 8px 6px}.prompt-actions button{min-height:44px;background:transparent;border:0;text-align:left}.prompt-actions button:hover{background:var(--soft)}.prompt-actions [data-action=delete]{color:var(--negative)}.prompt-detail{padding:4px 6px 0}.prompt-detail p{max-height:none;margin:0 0 4px;font-size:13px}.toolbar{gap:8px}.toolbar select{min-width:0}.panel button:focus-visible{outline-color:var(--focus)}",
 "dialog{color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:20px;width:min(340px,calc(100vw - 32px));max-height:calc(100vh - 32px);box-shadow:0 20px 56px rgba(0,0,0,.2);pointer-events:auto}dialog::backdrop{background:rgba(0,0,0,.52)}dialog h3{margin:0 0 8px;font-size:17px}dialog p{margin:0 0 20px;line-height:1.5;overflow-wrap:anywhere}dialog .row{justify-content:flex-end}dialog button{min-height:44px}dialog .danger{color:var(--negative);border-color:var(--negative)}@media(forced-colors:active){.icon-button,.prompt-select,dialog{border:1px solid ButtonText}}"
+ ,".composer-dock{position:absolute;right:16px;bottom:82px;display:flex;align-items:center;gap:6px;pointer-events:none;z-index:1}.composer-dock .launcher{position:static;min-width:44px;width:44px;height:44px;min-height:44px}.composer-dock .private-shortcut{position:static;pointer-events:auto;border:1px solid var(--gc-launch-line);background:var(--gc-launch-surface);color:var(--gc-launch-text);border-radius:9999px;width:44px;height:44px;min-height:44px;min-width:44px;box-shadow:0 6px 18px rgba(0,0,0,.12)}.composer-dock .private-shortcut:hover{background:var(--gc-launch-hover)}.dock-notice{position:absolute;bottom:calc(100% + 6px);right:0;width:min(250px,calc(100vw - 24px));padding:9px 12px;border-radius:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);font-size:12px;line-height:1.4;box-shadow:0 8px 24px #0002}.composer-dock[data-placement=above] .dock-notice{bottom:calc(100% + 6px)}"
 ].join("\n");
 shadow.append(css);
 const el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e;};
@@ -45,7 +46,9 @@ const glyph=document.createElementNS("http://www.w3.org/2000/svg","svg");
 for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"}))glyph.setAttribute(key,value);
 // aiPrompt glyph from GoreeCloud/gc-ui 0e11c62 (MIT).
 for(const d of ["M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 8h10m-10 4h6","M16 11v3m-1.5-1.5h3"]){const path=document.createElementNS(glyph.namespaceURI,"path");path.setAttribute("d",d);glyph.append(path);}
-launch.append(glyph);shadow.append(launch);
+const dock=el("div",null,"composer-dock");dock.setAttribute("role","group");dock.setAttribute("aria-label","GoreeCloud composer shortcuts");
+const dockNotice=el("div",null,"dock-notice");dockNotice.hidden=true;dockNotice.setAttribute("role","status");
+launch.append(glyph);dock.append(launch,dockNotice);shadow.append(dock);
 launch.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();openPanel();});
 const panel=el("section",null,"panel");panel.hidden=true;panel.id="gc-enhancer-panel";panel.setAttribute("role","region");panel.setAttribute("aria-label","ChatGPT Enhancer");shadow.append(panel);
 const header=el("header"), heading=el("div");heading.append(el("h2","ChatGPT Enhancer"),el("small","GoreeCloud · Local workspace"));header.append(heading,btn("Close",toggle));panel.append(header);
@@ -73,21 +76,91 @@ function iconButton(label,paths,fn,pressed){
  for(const d of paths){const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",d);svg.append(path);}b.append(svg);return b;
 }
 
+// Native navigation only. Never inspect protected chats or handle account PINs.
+function visibleControl(node){
+ return node.isConnected&&!node.disabled&&node.getAttribute("aria-disabled")!=="true"&&!node.closest("[hidden],[aria-hidden='true'],[inert]")&&node.getClientRects().length>0&&getComputedStyle(node).visibility==="visible";
+}
+function nativeLabel(node){
+ const text=node.textContent;return [node.getAttribute("aria-label"),node.getAttribute("title"),text.length<=40?text:null].filter(Boolean).map(s=>s.trim().replace(/\s+/g," ").toLowerCase());
+}
+function nativeControl(kind){
+ const controls=new Set();
+ const regions=kind==="locked"?document.querySelectorAll('nav,aside,[role="navigation"]'):document.querySelectorAll('header,nav,[role="navigation"]');
+ for(const region of regions)for(const node of region.querySelectorAll('button,a[href],[role="button"],[role="link"]')){
+  if(!visibleControl(node)||node.closest('[role="dialog"],dialog'))continue;
+  const labels=nativeLabel(node);
+  if(kind==="locked"){
+   if(!labels.includes("locked chats"))continue;
+  }else{
+   // Do not toggle an already-active Temporary Chat off.
+   if(node.getAttribute("aria-pressed")==="true"||node.getAttribute("aria-checked")==="true")continue;
+   if(!labels.some(s=>s==="new temporary chat"||s==="start temporary chat")&&!(labels.some(s=>s==="temporary chat"||s==="temporary")&&node.getAttribute("aria-pressed")==="false"))continue;
+  }
+  controls.add(node);
+ }
+ return controls.size===1?[...controls][0]:null;
+}
+let noticeTimer=0;
+function dockMessage(message){
+ dockNotice.textContent=message;dockNotice.hidden=false;
+ clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{dockNotice.hidden=true;},6000);
+}
+function openNativeChat(kind){
+ const control=nativeControl(kind);
+ if(!control){
+  const msg=kind==="locked"?"Locked chats unavailable. Open the ChatGPT sidebar and look under Projects.":"Start a new ChatGPT chat and use its native Temporary Chat control.";
+  if(panel.hidden)dockMessage(msg);else status(msg);
+  return false;
+ }
+ if(!panel.hidden)closePanel(false);
+ dockNotice.hidden=true;
+ control.click();
+ return true;
+}
+const privateShortcut=iconButton("Locked chats (Alt+Shift+L)",["M7 11V7a5 5 0 0 1 10 0v4","M5 11h14v10H5zM12 15v2"],()=>openNativeChat("locked"));
+privateShortcut.classList.add("private-shortcut");dock.insertBefore(privateShortcut,dockNotice);
+let dockFrame=0,observedAnchor=null,anchorResize=null,dockObserver=null;
+function scheduleDock(){if(!dockFrame)dockFrame=requestAnimationFrame(()=>{dockFrame=0;placeDock();});}
+function placeDock(){
+ if(!host.isConnected){dockObserver?.disconnect();anchorResize?.disconnect();window.removeEventListener("resize",scheduleDock);window.removeEventListener("scroll",scheduleDock,true);return;}
+ const field=composer();
+ let anchor=field;
+ const form=field?.closest("form");
+ if(form){const r=form.getBoundingClientRect();if(r.width>0&&r.height>0&&r.height<=320)anchor=form;}
+ if(anchor!==observedAnchor){anchorResize?.disconnect();observedAnchor=anchor;if(anchor&&anchorResize)anchorResize.observe(anchor);}
+ const r=anchor?.getBoundingClientRect();
+ const pos=C.dockPosition(r,innerWidth,innerHeight,94,44);
+ // If a visible composer leaves no non-overlapping space, keep the keyboard
+ // and toolbar shortcuts available instead of covering the native composer.
+ const onScreen=r&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;
+ dock.style.visibility=onScreen&&!pos?"hidden":"visible";
+ if(pos){dock.style.left=pos.left+"px";dock.style.top=pos.top+"px";dock.style.right="auto";dock.style.bottom="auto";dock.dataset.placement=pos.placement;}
+ else{dock.style.removeProperty("left");dock.style.removeProperty("top");dock.style.removeProperty("right");dock.style.removeProperty("bottom");dock.dataset.placement="fallback";}
+}
+function watchDock(){
+ if(typeof ResizeObserver!=="undefined")anchorResize=new ResizeObserver(scheduleDock);
+ window.addEventListener("resize",scheduleDock);window.addEventListener("scroll",scheduleDock,true);
+ dockObserver=new MutationObserver(records=>{
+  if(records.some(m=>m.target!==host&&!host.contains(m.target)))scheduleDock();
+ });
+ dockObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["id","role","contenteditable","hidden","aria-hidden","inert","data-chatgpt-composer"]});
+ placeDock();
+}
 function openPanel(){
  if(!panel.hidden)return;
  priorFocus=document.activeElement;
- panel.hidden=false;launch.hidden=true;launch.setAttribute("aria-expanded","true");
+ panel.hidden=false;dock.hidden=true;launch.hidden=true;launch.setAttribute("aria-expanded","true");
  try{render();}catch(e){body.replaceChildren(el("p","Unable to open the prompt library. Refresh ChatGPT and try again."));status("Panel rendering failed");}
  header.querySelector("button").focus();
 }
 function closePanel(restore=true){
  if(panel.hidden||dialog.open)return;
- panel.hidden=true;launch.hidden=false;launch.setAttribute("aria-expanded","false");
+ panel.hidden=true;dock.hidden=false;launch.hidden=false;scheduleDock();launch.setAttribute("aria-expanded","false");
  if(restore){if(priorFocus?.isConnected&&priorFocus!==host)priorFocus.focus();else launch.focus();}
 }
 function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
 shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){e.stopPropagation();toggle();}});
-browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}});
+browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}if(m?.type==="gc-open-locked-chats")return Promise.resolve(openNativeChat("locked"));});
 async function persist(op){
  const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op});
  if(!result?.ok)throw Error(result?.error||"Library write failed");
@@ -161,7 +234,14 @@ function use(p){using=true;body.replaceChildren();body.append(btn("Back to libra
  const [label,preview]=field("Preview / edit before inserting",p.body,true);body.append(label);const refresh=()=>{for(const [k,i] of inputs)values[k]=i.value;preview.value=C.fill(p.body,values);};for(const [,i] of inputs)i.addEventListener("input",refresh);if(inputs.length)refresh();
  body.append(btn("Insert into composer",async()=>{if(!preview.value.trim())throw Error("Prompt is empty");if(preview.value.length>100000)throw Error("Rendered prompt is too long");if(await insert(preview.value))toggle(false);},"primary"),btn("Copy prompt",()=>copy(preview.value)));
 }
-function composer(){return document.querySelector('#prompt-textarea[contenteditable=true], textarea#prompt-textarea, form [contenteditable=true][role=textbox], form textarea');}
+function composer(){
+ const groups=['#prompt-textarea[contenteditable=true],textarea#prompt-textarea','form[data-chatgpt-composer] [contenteditable=true][role=textbox],form[data-chatgpt-composer] textarea','main form [contenteditable=true][role=textbox],main form textarea,[role=main] form [contenteditable=true][role=textbox],[role=main] form textarea'];
+ for(const selector of groups){
+  const candidates=[...document.querySelectorAll(selector)].filter(n=>visibleControl(n)&&!n.readOnly&&!n.closest('[role="dialog"],dialog,.gc-project-revision,#gc-enhancer-host'));
+  if(candidates.length)return candidates.length===1?candidates[0]:null;
+ }
+ return null;
+}
 async function insert(text){const node=composer();if(!node||node.closest("#gc-enhancer-host"))throw Error("ChatGPT composer not found. Copy the prompt instead.");const old=node.value??node.innerText??"";if(old.trim()){if(!await confirmAction("Append to draft?","Your existing draft will be retained. Review the combined prompt before sending.","Append")){status("Draft unchanged");return false;}if(composer()!==node||(node.value??node.innerText??"")!==old)throw Error("Draft changed; review and retry");}node.focus();if(node instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set;setter.call(node,old.trim()?old+"\n\n"+text:text);node.dispatchEvent(new Event("input",{bubbles:true}));}else{const r=document.createRange();r.selectNodeContents(node);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);if(!document.execCommand("insertText",false,(old.trim()?"\n\n":"")+text))throw Error("Insertion unavailable. Copy the prompt instead.");}status("Inserted; review before sending.");return true;}
 async function copy(text){try{await navigator.clipboard.writeText(text);status("Copied");}catch{throw Error("Clipboard unavailable; select text and copy manually.");}}
 function messages(){return globalThis.GCConversation.scan(document);}
@@ -170,7 +250,7 @@ function chatTools(){
  const actions=el("div",null,"stack");
  const last=()=>{const m=messages().filter(n=>n.role==="assistant").at(-1);if(!m)throw Error("No loaded assistant response");return copy(m.text);};
  const exportChat=(markdown)=>{const m=messages();if(!m.length)throw Error("No loaded messages");download(markdown?"chatgpt-conversation.md":"chatgpt-conversation.txt",markdown?GCConversation.markdown(m):m.map(n=>n.role.toUpperCase()+"\\n"+n.text).join("\\n\\n"),markdown?"text/markdown":"text/plain");status("Export requested");};
- actions.append(btn("Copy last loaded response",last),btn("Download loaded conversation (.txt)",()=>exportChat(false)),btn("Download Markdown (.md)",()=>exportChat(true)),btn("Focus composer",()=>{const c=composer();if(!c)throw Error("Composer unavailable");toggle(false);c.focus();}));
+ actions.append(btn("Open Locked chats",()=>openNativeChat("locked")),btn("Start Temporary Chat",()=>openNativeChat("temporary")),btn("Copy last loaded response",last),btn("Download loaded conversation (.txt)",()=>exportChat(false)),btn("Download Markdown (.md)",()=>exportChat(true)),btn("Focus composer",()=>{const c=composer();if(!c)throw Error("Composer unavailable");toggle(false);c.focus();}));
  const s=searchBox("Search loaded conversation"), list=el("div",null,"stack"), summary=el("small"), controls=el("div",null,"toolbar");
  const filter=el("select");filter.setAttribute("aria-label","Filter conversation role");
  for(const [value,label] of [["all","All messages"],["user","Your messages"],["assistant","Assistant"]]){const opt=el("option",label);opt.value=value;filter.append(opt);}
@@ -193,4 +273,5 @@ function settings(){body.append(el("h3","Reading preferences"));for(const [key,l
 for(const old of document.querySelectorAll("#gc-enhancer-host"))old.remove();
 document.documentElement.append(host);
 globalThis.__gcEnhancerMount=host;
+watchDock();
 })();

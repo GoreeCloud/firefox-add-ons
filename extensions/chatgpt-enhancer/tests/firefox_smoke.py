@@ -61,6 +61,14 @@ class Fixture(BaseHTTPRequestHandler):
               <button id=save onclick="window.saved++;document.querySelector('#project').hidden=true">Save</button>
               <button id=cancel onclick="document.querySelector('#project').hidden=true">Cancel</button>
             </section></main><script>window.saved=0</script>"""
+        if self.path=="/shortcuts":
+            body=b"""<!doctype html><meta charset=utf-8><title>Composer shortcuts fixture</title>
+            <style>form{position:absolute;left:120px;top:240px;width:260px;height:80px}textarea{width:240px;height:48px}nav,header{display:flex;gap:8px}</style>
+            <nav aria-label="Projects"><button id=locked type=button onclick="window.locked++">Locked chats</button></nav>
+            <header><button id=temp type=button aria-label="Start temporary chat" onclick="window.temporary++">Temporary chat</button></header>
+            <main><form data-chatgpt-composer><textarea id=prompt-textarea>Preserve my unsent draft</textarea><button>Send</button></form>
+            <button id=decoy type=button onclick="window.decoy++">Locked chats</button></main>
+            <script>window.locked=window.temporary=window.decoy=window.sent=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();window.sent++}</script>"""
         if self.path=="/stale":
             body+=b"""<style>#gc-enhancer-host{pointer-events:none!important;transform:scale(.5)!important}</style>
             <button id=fixture-control type=button>Page control</button>
@@ -182,7 +190,7 @@ def require_private_xvfb():
     return display
 
 
-def native_shortcut(window=None):
+def native_shortcut(window=None, key=0x67):
     """Send actual key input only to the verified isolated Xvfb server."""
     display=require_private_xvfb()
     x=ct.CDLL("libX11.so.6");t=ct.CDLL("libXtst.so.6")
@@ -211,7 +219,7 @@ def native_shortcut(window=None):
         focus=W();revert=I()
         get_focus(conn,ct.byref(focus),ct.byref(revert))
         assert focus.value==window,"Synthetic window not focused"
-        keys=[keysym(conn,n) for n in (0xffe9,0xffe1,0x67)]
+        keys=[keysym(conn,n) for n in (0xffe9,0xffe1,key)]
         assert all(keys),"Unmapped shortcut key"
         pressed=[]
         try:
@@ -303,6 +311,87 @@ def resource_qualification(m,proc,xpi,url):
     print("PASS provisional resource fixture budgets",flush=True)
 
 
+def project_workflow_qualification(m,url):
+    m.call("WebDriver:Navigate",url=url+"project")
+    m.click(m.find("#open-project"))
+    until(lambda:m.js("return !!document.querySelector('.gc-project-revision')"))
+    assert m.js("return document.querySelectorAll('.gc-project-revision').length===1")
+    original=m.js("return document.querySelector('#instructions').value")
+    def open_revision():
+        m.click(m.find(".gc-project-revision > button"))
+        until(lambda:m.js("return !document.querySelector('.gc-project-revision-pane').hidden"))
+    def draft(value):
+        m.js("const n=document.querySelector('.gc-project-revision textarea');n.value=arguments[0];n.dispatchEvent(new Event('input',{bubbles:true}));",value)
+    def click_label(label):
+        m.js("const b=[...document.querySelectorAll('.gc-project-revision-pane button')].find(n=>n.textContent===arguments[0]);b.click()",label)
+    open_revision()
+    assert m.js("return document.querySelector('#instructions').value")==original
+    draft("x"*8001)
+    assert m.js("return document.querySelector('.gc-revision-apply').disabled && document.querySelector('.gc-revision-count').dataset.over==='true'")
+    m.js("document.querySelector('.gc-revision-apply').click()")
+    assert m.js("return document.querySelector('#instructions').value")==original
+    draft("x"*8000)
+    assert m.js("return !document.querySelector('.gc-revision-apply').disabled")
+    m.js("document.querySelector('#instructions').maxLength=4000")
+    until(lambda:m.js("return document.querySelector('.gc-revision-apply').disabled"))
+    m.js("document.querySelector('#instructions').maxLength=8000")
+    until(lambda:m.js("return !document.querySelector('.gc-revision-apply').disabled"))
+    click_label("Cancel")
+    assert m.js("return document.querySelector('#instructions').value")==original
+    print("PASS revision preview, exact 8000 cap, lower native cap and cancel preserve original",flush=True)
+    open_revision()
+    draft("Proposed stale edit")
+    m.js("const n=document.querySelector('#instructions');n.value='Changed externally';n.dispatchEvent(new Event('input',{bubbles:true}))")
+    assert m.js("return document.querySelector('.gc-revision-apply').disabled")
+    click_label("Cancel")
+    assert m.js("return document.querySelector('#instructions').value")== "Changed externally"
+    open_revision()
+    draft("## Mission\n\n\nKeep all rules.")
+    click_label("Format locally")
+    assert m.js("return document.querySelector('.gc-project-revision textarea').value")=="## Mission\n\nKeep all rules."
+    m.click(m.find(".gc-revision-apply"))
+    assert m.js("return document.querySelector('#instructions').value")=="## Mission\n\nKeep all rules."
+    assert m.js("return document.querySelector('#unrelated').value==='Other setting' && document.querySelector('#description').value==='Other field' && window.saved===0")
+    m.click(m.find("#save"))
+    assert m.js("return window.saved===1")
+    until(lambda:m.js("return !document.querySelector('.gc-project-revision')"))
+    print("PASS stale revision rejection, local formatting, explicit apply and separate native Save",flush=True)
+    m.call("WebDriver:SetWindowRect",width=1000,height=700)
+    m.call("WebDriver:Navigate",url=url+"shortcuts")
+    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+    def attr(selector,name):
+        return m.call("WebDriver:GetElementAttribute",id=m.shadow_find(root,selector),name=name)["value"]
+    until(lambda:attr(".composer-dock","data-placement")=="right")
+    rect=m.call("WebDriver:GetElementRect",id=m.shadow_find(root,".composer-dock"))
+    rect=rect.get("value",rect)
+    form=m.js("const r=document.querySelector('form').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}")
+    assert rect["x"]>=form["right"],(rect,form)
+    m.click(m.shadow_find(root,".launcher"))
+    assert attr(".launcher","aria-expanded")=="true"
+    m.click(m.shadow_find(root,"header button"))
+    m.click(m.shadow_find(root,".private-shortcut"))
+    assert m.js("return window.locked===1 && window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
+    m.js("document.querySelector('#locked').hidden=true")
+    m.click(m.shadow_find(root,".private-shortcut"))
+    assert m.js("return window.locked===1 && window.decoy===0")
+    m.js("document.querySelector('#locked').hidden=false;let b=document.querySelector('#locked').cloneNode(true);b.id='ambiguous';b.onclick=()=>window.decoy++;document.querySelector('nav').append(b)")
+    m.click(m.shadow_find(root,".private-shortcut"))
+    assert m.js("return window.locked===1 && window.decoy===0")
+    print("PASS dock next to composer; native locked-chats shortcut; hidden, ambiguous and out-of-scope controls ignored",flush=True)
+    m.js("document.querySelector('#ambiguous').remove();const f=document.querySelector('form');f.style.left='8px';f.style.width='calc(100vw - 16px)';")
+    until(lambda:attr(".composer-dock","data-placement")=="above")
+    m.click(m.shadow_find(root,".launcher"))
+    m.click(m.shadow_find(root,'nav button[data-view="chat"]'))
+    # Locate the explicitly labelled extension control, not a host-page button.
+    items=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=root,using="css selector",value=".body button")
+    if isinstance(items,dict):items=items["value"]
+    found=[x[ELEMENT] for x in items if m.call("WebDriver:GetElementText",id=x[ELEMENT])["value"]=="Start Temporary Chat"]
+    assert len(found)==1
+    m.click(found[0])
+    assert m.js("return window.temporary===1 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
+    print("PASS narrow composer placement and separate native Temporary Chat action; no send",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--firefox",default="firefox",help="Executable or Flatpak command")
@@ -312,6 +401,7 @@ def main():
     parser.add_argument("--launcher-predecessor",type=Path,help="Reproduce a stale inert host with the previous XPI, then qualify the new launcher")
     parser.add_argument("--accessibility-qualification",action="store_true",help="Test keyboard, focus and narrow layout on isolated fixture")
     parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
+    parser.add_argument("--project-workflow-qualification",action="store_true",help="Qualify revision and composer shortcuts in isolated synthetic fixtures")
     parser.add_argument("--resource-qualification",action="store_true",help="Compare isolated browser baseline to candidate with synthetic fixture and provisional budgets")
     parser.add_argument("--persistent-qualification",action="store_true",help="Verify signed permanent installation and restart with synthetic data only")
     parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")
@@ -354,6 +444,12 @@ def main():
                 session=m.call("WebDriver:NewSession",acceptInsecureCerts=True)
                 print("PASS isolated Gecko browser session",flush=True)
                 url="https://chatgpt.com/"
+                if args.project_workflow_qualification:
+                    result=m.call("Addon:Install",path=str(xpi),temporary=True)
+                    assert result.get("value")==ADDON or result.get("id")==ADDON
+                    project_workflow_qualification(m,url)
+                    print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
+                    return
                 if args.resource_qualification:
                     resource_qualification(m,proc,xpi,url)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
@@ -392,6 +488,19 @@ def main():
                     until(lambda:expanded()=="true")
                     assert set(handles())==set(initial)
                     print("PASS actual native shortcut recovers after returning to fixture",flush=True)
+                    m.call("WebDriver:Navigate",url=url+"shortcuts")
+                    root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
+                    m.click(m.find("#prompt-textarea"))
+                    native_shortcut(window,key=0x6c)
+                    until(lambda:m.js("return window.locked===1"))
+                    assert set(handles())==set(initial)
+                    assert m.js("return window.decoy===0 && window.sent===0 && document.querySelector('#prompt-textarea').value==='Preserve my unsent draft'")
+                    m.js("document.querySelector('#locked').hidden=true")
+                    native_shortcut(window,key=0x6c)
+                    time.sleep(1)
+                    assert m.js("return window.locked===1 && window.decoy===0 && window.sent===0")
+                    assert set(handles())==set(initial)
+                    print("PASS actual native Alt+Shift+L uses visible native Locked chats only; hidden control rejected",flush=True)
                     print("PASS candidate SHA256 "+hashlib.sha256(xpi.read_bytes()).hexdigest(),flush=True)
                     return
                 if args.persistent_qualification:
@@ -586,8 +695,14 @@ def main():
                     assert json.loads(restored.read_text())==baseline
                     print("PASS invalid file rejected; canceled replace preserves data; actual backup restored after reload",flush=True)
                     view("chat")
-                    txt=download(".txt",lambda:m.click(m.shadow_find(root,".body .stack:first-child button:nth-child(2)")))
-                    md=download(".md",lambda:m.click(m.shadow_find(root,".body .stack:first-child button:nth-child(3)")))
+                    def chat_action(label):
+                        items=m.call("WebDriver:FindElementsFromShadowRoot",shadowRoot=root,using="css selector",value=".body .stack:first-child button")
+                        if isinstance(items,dict):items=items["value"]
+                        found=[x[ELEMENT] for x in items if m.call("WebDriver:GetElementText",id=x[ELEMENT])["value"]==label]
+                        assert len(found)==1,label
+                        return found[0]
+                    txt=download(".txt",lambda:m.click(chat_action("Download loaded conversation (.txt)")))
+                    md=download(".md",lambda:m.click(chat_action("Download Markdown (.md)")))
                     assert "Fixture question" in txt.read_text() and "Fixture answer" in txt.read_text()
                     assert "# Loaded conversation" in md.read_text() and "Fixture question" in md.read_text() and "Fixture answer" in md.read_text()
                     print("PASS actual text and Markdown conversation downloads",flush=True)
@@ -951,6 +1066,7 @@ def main():
                 until(lambda:m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')"))
                 assert m.js("return document.querySelectorAll('.gc-project-character-counter').length")==1
                 print("PASS project editor preference persists and restores enhancement",flush=True)
+                project_workflow_qualification(m,url)
 
 
 

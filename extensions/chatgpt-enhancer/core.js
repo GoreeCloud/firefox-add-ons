@@ -183,6 +183,44 @@
       return result;
     };
   }
-  const api={MAX,LIMIT,LEGACY,STARTER_REV,PREF,retiredStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
+  // Only structure whitespace outside fenced code. Never silently discard text.
+  function formatInstructions(value){
+    if(typeof value!=="string")throw Error("Invalid instructions");
+    const lines=value.replace(/\r\n?/g,"\n").split("\n"),out=[];
+    let fence=null;
+    for(const line of lines){
+      const match=line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+      if(fence){
+        out.push(line);
+        if(match&&match[1][0]===fence[0]&&match[1].length>=fence.length&&!match[2].trim())fence=null;
+        continue;
+      }
+      if(match){fence=match[1];out.push(line);continue;}
+      if(!line.trim()){if(out.length&&out.at(-1)!=="")out.push("");continue;}
+      if(/^ {0,3}#{1,6}\s+\S/.test(line)&&out.length&&out.at(-1)!=="")out.push("");
+      out.push(line);
+    }
+    if(!fence&&out.at(-1)==="")out.pop();
+    return out.join("\n");
+  }
+  function instructionLimit(nativeLimit){
+    return Number.isInteger(nativeLimit)&&nativeLimit>=0?Math.min(8000,nativeLimit):8000;
+  }
+  function instructionRevisionPrompt(text,limit){
+    return "Revise, organize and structure the project instructions below into clear sections. Preserve every substantive requirement, constraint, priority, exception and intent. Remove only genuine redundancy. Do not invent new requirements. Return only the revised instructions, using no more than "+instructionLimit(limit)+" UTF-16 characters (including spaces and line breaks). Do not silently omit material to fit; flag any unresolved tradeoffs for review.\n\n--- BEGIN PROJECT INSTRUCTIONS ---\n"+text+"\n--- END PROJECT INSTRUCTIONS ---";
+  }
+  function dockPosition(rect,viewportWidth,viewportHeight,width,height){
+    const margin=8,gap=8;
+    if(!rect||rect.width<=0||rect.height<=0||rect.bottom<=0||rect.top>=viewportHeight||rect.right<=0||rect.left>=viewportWidth)return null;
+    const clamp=(v,min,max)=>Math.max(min,Math.min(Math.max(min,max),v));
+    const aligned=clamp(rect.bottom-height,margin,viewportHeight-height-margin);
+    if(rect.right+gap+width<=viewportWidth-margin)return {left:rect.right+gap,top:aligned,placement:"right"};
+    if(rect.left-gap-width>=margin)return {left:rect.left-gap-width,top:aligned,placement:"left"};
+    const left=clamp(rect.right-width,margin,viewportWidth-width-margin);
+    if(rect.top-gap-height>=margin)return {left,top:rect.top-gap-height,placement:"above"};
+    if(rect.bottom+gap+height<=viewportHeight-margin)return {left,top:rect.bottom+gap,placement:"below"};
+    return null;
+  }
+  const api={formatInstructions,instructionLimit,instructionRevisionPrompt,dockPosition,MAX,LIMIT,LEGACY,STARTER_REV,PREF,retiredStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);

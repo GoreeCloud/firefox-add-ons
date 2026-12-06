@@ -238,3 +238,43 @@ test("shortcut handles missing or closed tab and unrelated commands",async()=>{
  const b=backgroundFixture({activeTab:null});await b.command("toggle-library");await b.action({});await b.command("unrelated");assert.deepEqual(b.calls,[]);
  const closed=backgroundFixture({fail:true,badgeFails:true});await closed.command("toggle-library");assert.equal(closed.calls.length,2);
 });
+
+test("instruction formatting preserves text, fenced code and meaningful trailing spaces",()=>{
+ const fence=String.fromCharCode(96).repeat(3);
+ const input="\nMission  \r\n\r\n\r\n# Rules\r\n- Keep all constraints\r\n## Example\r\n"+fence+"js\n  keep();  \n\n\n"+fence+"\n\n\nEnd\n\n";
+ const want="Mission  \n\n# Rules\n- Keep all constraints\n\n## Example\n"+fence+"js\n  keep();  \n\n\n"+fence+"\n\nEnd";
+ assert.equal(C.formatInstructions(input),want);
+ assert.equal(C.formatInstructions(want),want);
+ assert.equal(C.formatInstructions("x".repeat(8001)).length,8001);
+ assert.equal(C.formatInstructions(fence+"\n\n\n"),fence+"\n\n\n");
+});
+test("revision prompt and cap preserve original text and honor smaller native limit",()=>{
+ assert.equal(C.instructionLimit(-1),8000);
+ assert.equal(C.instructionLimit(9000),8000);
+ assert.equal(C.instructionLimit(4000),4000);
+ assert.equal(C.instructionLimit(0),0);
+ const text="Keep all rules, including 😀.";
+ const prompt=C.instructionRevisionPrompt(text,4000);
+ assert.ok(prompt.includes(text));assert.match(prompt,/4000 UTF-16/);
+ assert.match(prompt,/Do not silently omit/);
+});
+test("composer shortcuts select an adjacent non-overlapping placement",()=>{
+ const right={left:100,right:400,top:400,bottom:480,width:300,height:80};
+ assert.deepEqual(C.dockPosition(right,1000,700,94,44),{left:408,top:436,placement:"right"});
+ const left={left:300,right:790,top:300,bottom:380,width:490,height:80};
+ assert.equal(C.dockPosition(left,800,600,94,44).placement,"left");
+ const narrow={left:8,right:352,top:450,bottom:530,width:344,height:80};
+ assert.deepEqual(C.dockPosition(narrow,360,600,94,44),{left:258,top:398,placement:"above"});
+ assert.equal(C.dockPosition({...narrow,top:8,bottom:592,height:584},360,600,94,44),null);
+ assert.equal(C.dockPosition({...narrow,top:650,bottom:730},360,600,94,44),null);
+});
+test("locked-chat shortcut sends only a top-frame navigation request, never opens another tab",async()=>{
+ const b=backgroundFixture();
+ await b.command("open-locked-chats");
+ assert.deepEqual(b.calls[0],["message",7,{type:"gc-open-locked-chats"},{frameId:0}]);
+ assert.deepEqual(b.calls[1],["badge",{tabId:7,text:""}]);
+ const fail=backgroundFixture({reply:false});
+ await fail.command("open-locked-chats");
+ assert.deepEqual(fail.calls[1],["badge",{tabId:7,text:"!"}]);
+ assert.equal(fail.calls.length,3);assert.deepEqual(fail.counts(),{reads:0,writes:0});
+});

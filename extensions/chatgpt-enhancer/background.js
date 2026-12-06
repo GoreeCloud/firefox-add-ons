@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 // Do not open unsolicited tabs when a restored page or revoked site access
 // leaves no receiver. Require a positive response from the top-frame UI.
-async function toggle(tab) {
+async function toggle(tab, type="gc-toggle-library") {
   if (!tab || tab.id == null) return;
   let acknowledged=false;
   try {
-    acknowledged=(await browser.tabs.sendMessage(tab.id,{type:"gc-toggle-library"},{frameId:0}))===true;
+    acknowledged=(await browser.tabs.sendMessage(tab.id,{type},{frameId:0}))===true;
   } catch {
     // No private page URLs or browser error details are retained.
   }
@@ -16,9 +16,9 @@ async function toggle(tab) {
     // The user may have closed or navigated the tab.
   }
 }
-browser.action.onClicked.addListener(toggle);
+browser.action.onClicked.addListener(tab=>toggle(tab));
 browser.commands.onCommand.addListener(async name=>{
-  if(name==="toggle-library") { const [tab]=await browser.tabs.query({active:true,currentWindow:true}); await toggle(tab); }
+  if(name==="toggle-library"||name==="open-locked-chats") { const [tab]=await browser.tabs.query({active:true,currentWindow:true}); await toggle(tab,name==="open-locked-chats"?"gc-open-locked-chats":"gc-toggle-library"); }
 });
 
 // Single extension-owned writer; no site credentials or network calls.
