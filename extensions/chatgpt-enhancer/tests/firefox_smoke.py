@@ -46,6 +46,9 @@ class Fixture(BaseHTTPRequestHandler):
                 body=body.replace(b"</header>",b'<button id=ambiguous aria-label="Start temporary chat" onclick="window.temporary++">Temporary chat</button></header>')
             elif case=="unconfirmed":
                 body=body.replace(b'aria-label="Start temporary chat" aria-pressed=true',b'aria-label="Temporary chat"')
+            elif case=="rich":
+                body=body.replace(b'<textarea id=prompt-textarea aria-label=Prompt></textarea>',b'<div id=prompt-textarea contenteditable=true role=textbox class="ProseMirror" style="min-height:60px"><p><br class="ProseMirror-trailingBreak"></p></div>')
+                body=body.replace(b"<script>window.temporary",b"<script>history.replaceState(null,'','/?temporary-chat=true&fixture=rich');window.temporary")
             elif case=="draft":
                 body=body.replace(b"aria-label=Prompt></textarea>",b"aria-label=Prompt>Preserve destination draft</textarea>")
             elif case!="normal":
@@ -339,15 +342,20 @@ def project_workflow_qualification(m,url):
     def handles():
         result=m.call("WebDriver:GetWindowHandles")
         return set(result.get("value",result) if isinstance(result,dict) else result)
-    def open_revision(expected):
+    def open_revision(expected,rich=False):
+        Fixture.temporary_case="rich" if rich else "normal"
         source=m.call("WebDriver:GetWindowHandle")["value"]
         before=handles()
         m.click(m.find(".gc-project-revision > button"))
         new=until(lambda: (handles()-before) or None)
         assert len(new)==1
         m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
-        until(lambda:m.js("return location.href==='https://chatgpt.com/?temporary-chat=true' && document.querySelector('#prompt-textarea')?.value.includes(arguments[0])",expected))
-        assert m.js("return document.querySelector('#prompt-textarea').value.includes('8000 UTF-16')")
+        until(lambda:m.js("const n=document.querySelector('#prompt-textarea');return new URL(location.href).searchParams.get('temporary-chat')==='true' && (n?.value??n?.innerText??'').includes(arguments[0])",expected))
+        assert m.js("const n=document.querySelector('#prompt-textarea');return (n.value??n.innerText).includes('8000 UTF-16')")
+        if rich:
+            assert m.js("return document.querySelector('#prompt-textarea').isContentEditable && new URL(location.href).searchParams.get('fixture')==='rich'")
+            print("PASS rich-text placeholder and additional query parameter handoff",flush=True)
+        Fixture.temporary_case="normal"
         assert m.js("return window.sent===0 && window.temporary===0")
         m.call("WebDriver:CloseWindow")
         m.call("WebDriver:SwitchToWindow",handle=source)
@@ -367,8 +375,15 @@ def project_workflow_qualification(m,url):
         m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue009"},{"type":"keyDown","value":"v"},{"type":"keyUp","value":"v"},{"type":"keyUp","value":"\ue009"}]}])
         m.call("WebDriver:ReleaseActions")
         time.sleep(.2)
-    open_revision(original)
+    open_revision(original,rich=True)
     print("PASS one-click AI draft handoff; exact source, limit, native Temporary Chat URL; no second editor or send",flush=True)
+    m.js("const n=document.querySelector('#description');n.focus();n.select()")
+    m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue009"},{"type":"keyDown","value":"v"},{"type":"keyUp","value":"v"},{"type":"keyUp","value":"\ue009"}]}])
+    m.call("WebDriver:ReleaseActions")
+    until(lambda:m.js("return document.querySelector('#description').value.includes(arguments[0])",original))
+    assert m.js("return document.querySelector('#description').value.includes('8000 UTF-16')")
+    m.js("document.querySelector('#description').value='Other field'")
+    print("PASS revision request independently read back via native clipboard paste",flush=True)
     paste("x"*8001)
     assert m.js("return document.querySelector('#instructions').value")==original
     assert "exceeds" in m.js("return document.querySelector('.gc-revision-notice').textContent")

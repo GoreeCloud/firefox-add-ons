@@ -51,6 +51,8 @@ function revisionControl(field,entry){
  const update=()=>{
   open.disabled=busy||original!==null||!valid()||!field.value.trim();
   paste.hidden=original===null||applied!==null;
+  copyRequest.hidden=original===null||applied!==null;
+  copyRequest.disabled=busy||!valid()||field.value!==original;
   paste.disabled=busy||!valid()||field.value!==original;
   undo.hidden=applied===null;
   undo.disabled=!valid()||field.value!==applied;
@@ -62,14 +64,23 @@ function revisionControl(field,entry){
   if(!valid()||busy||!navigator.userActivation?.isActive)return;
   if(original!==null){notice.textContent="Finish or cancel the current revision first.";return;}
   original=field.value;busy=true;const request=++generation;
-  notice.textContent="Opening a Temporary Chat with a prepared revision request. Nothing is sent until you press Send.";update();
+  notice.textContent="Copying the revision request and opening a Temporary Chat. Nothing is sent until you press Send.";update();
+  let copied=false;
+  try{await navigator.clipboard.writeText(C.instructionRevisionPrompt(original,limitFor(field)));copied=true;}catch{}
+  if(request!==generation||!valid()||field.value!==original){if(request===generation){close();notice.textContent="Original instructions changed. Restart revision.";}return;}
   let result;
   try{result=await browser.runtime.sendMessage({type:"gc-start-revision",text:original,limit:limitFor(field)});}catch{}
   if(request!==generation||!valid())return;
   busy=false;
   if(result?.ok)notice.textContent="In the new chat, review and send the request. Copy the revised answer, return here, then choose Paste revision.";
-  else{original=null;notice.textContent=result?.error||"Could not prepare revision chat. Original instructions unchanged.";}
+  else if(result?.opened){notice.textContent=copied?"Automatic insertion unavailable. In the new Temporary Chat, press Ctrl+V to paste the copied revision request, then Send.":"Automatic insertion unavailable. Use Copy revision request, then paste into the new Temporary Chat.";}
+  else{notice.textContent=copied?"Revision chat unavailable. Request copied; open a Temporary Chat and paste it there.":"Could not prepare revision chat. Use Copy revision request to retry manually."; }
   update();
+ });
+ const copyRequest=button("Copy revision request",async()=>{
+  if(!valid()||busy||original===null||field.value!==original)return;
+  try{await navigator.clipboard.writeText(C.instructionRevisionPrompt(original,limitFor(field)));notice.textContent="Revision request copied. Paste into a Temporary Chat and send when ready.";}
+  catch{notice.textContent="Clipboard unavailable. Original instructions unchanged.";}
  });
  const paste=button("Paste revision",()=>{
   if(!valid()||field.value!==original||applied!==null)return;
@@ -94,7 +105,7 @@ function revisionControl(field,entry){
   notice.textContent="Revision applied to the original editor. Review the wording and use the native Save button when ready.";update();
  };
  field.addEventListener("paste",onPaste);
- wrapper.append(open,paste,undo,cancel,notice);
+ wrapper.append(open,paste,undo,cancel,copyRequest,notice);
  return {wrapper,update,close:()=>{field.removeEventListener("paste",onPaste);close();}};
 }
 function attachCounter(field){

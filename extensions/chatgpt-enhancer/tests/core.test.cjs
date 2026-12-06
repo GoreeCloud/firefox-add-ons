@@ -343,6 +343,6 @@ test("revision handoff is scoped, bounded and never stored or submitted",async()
 test("revision handoff stops on blocked destination",async()=>{
  const b=backgroundFixture({createTab:true,reply:"blocked"});
  const r=await b.message({type:"gc-start-revision",text:"Rules",limit:8000},trustedSender);
- assert.equal(r.ok,false);assert.equal(b.calls.length,2);
+ assert.equal(r.ok,false);assert.equal(r.opened,true);assert.equal(b.calls.length,2);
  assert.deepEqual(b.counts(),{reads:0,writes:0});
 });

@@ -44,14 +44,14 @@ async function startRevision(text,limit){
   const tab=await browser.tabs.create({url:TEMPORARY_CHAT_URL,active:true});
   if(tab?.id==null)return {ok:false,error:"Revision tab unavailable"};
   const prompt=GCEnhancer.instructionRevisionPrompt(text,limit);
-  for(let i=0;i<32;i++){
+  for(let i=0;i<60;i++){
    let result;
    try{result=await browser.tabs.sendMessage(tab.id,{type:"gc-revision-draft",text:prompt},{frameId:0});}catch{}
    if(result==="inserted")return {ok:true};
    if(result==="blocked")break;
-   if(i<31)await new Promise(resolve=>setTimeout(resolve,250));
+   if(i<59)await new Promise(resolve=>setTimeout(resolve,250));
   }
-  return {ok:false,error:"Could not prepare revision in new tab. Original instructions unchanged."};
+  return {ok:false,opened:true,error:"Automatic insertion unavailable. Original instructions unchanged."};
  }catch{return {ok:false,error:"Could not open revision chat"};}
  finally{revisionPending=false;}
 }

@@ -222,13 +222,23 @@ function composer(){
  return null;
 }
 // No request is submitted. The user reviews the prepared draft and presses Send.
+function revisionDestination(){
+ const u=new URL(location.href);
+ return u.origin==="https://chatgpt.com"&&u.pathname==="/"&&u.searchParams.getAll("temporary-chat").length===1&&u.searchParams.get("temporary-chat")==="true"&&!u.hash;
+}
+function emptyRevisionComposer(node){
+ if(node instanceof HTMLTextAreaElement)return node.value==="";
+ // ProseMirror represents an empty document as one paragraph with a trailing
+ // BR. Ignore layout newlines only when no actual text or rich content exists.
+ return node.textContent===""&&[...node.querySelectorAll("*")].every(n=>n.tagName==="P"||n.tagName==="BR");
+}
 function prepareRevisionDraft(text){
- if(location.href!=="https://chatgpt.com/?temporary-chat=true"||typeof text!=="string"||!text.trim()||text.length>40000)return "blocked";
+ if(!revisionDestination()||typeof text!=="string"||!text.trim()||text.length>40000)return "blocked";
  const node=composer();
  if(!node)return "waiting";
- if(draftText(node)!=="")return "blocked";
+ if(!emptyRevisionComposer(node))return "blocked";
  node.focus();
- if(composer()!==node||draftText(node)!==""||location.href!=="https://chatgpt.com/?temporary-chat=true")return "blocked";
+ if(composer()!==node||!emptyRevisionComposer(node)||!revisionDestination())return "blocked";
  if(node instanceof HTMLTextAreaElement){
   if(node.maxLength>=0&&text.length>node.maxLength)return "blocked";
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(node,text);
@@ -238,8 +248,11 @@ function prepareRevisionDraft(text){
   const range=document.createRange();range.selectNodeContents(node);range.collapse(false);
   const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
   if(!document.execCommand("insertText",false,text))return "blocked";
+  // Rich-text editors may use extra layout newlines. Verify actual wording
+  // without mistaking a successful execCommand return value for insertion.
+  if(node.innerText.replace(/\s+/g," ").trim()!==text.replace(/\s+/g," ").trim())return "blocked";
  }
- dockMessage("Revision request prepared. Review the instructions and press Send when ready.");
+ dockMessage("Revision request prepared. Review and press Send when ready.");
  return "inserted";
 }
 // One explicit selection, one clipboard write and at most one draft mutation.
