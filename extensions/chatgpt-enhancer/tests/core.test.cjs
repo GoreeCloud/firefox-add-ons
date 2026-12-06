@@ -239,24 +239,11 @@ test("shortcut handles missing or closed tab and unrelated commands",async()=>{
  const closed=backgroundFixture({fail:true,badgeFails:true});await closed.command("toggle-library");assert.equal(closed.calls.length,2);
 });
 
-test("instruction formatting preserves text, fenced code and meaningful trailing spaces",()=>{
- const fence=String.fromCharCode(96).repeat(3);
- const input="\nMission  \r\n\r\n\r\n# Rules\r\n- Keep all constraints\r\n## Example\r\n"+fence+"js\n  keep();  \n\n\n"+fence+"\n\n\nEnd\n\n";
- const want="Mission  \n\n# Rules\n- Keep all constraints\n\n## Example\n"+fence+"js\n  keep();  \n\n\n"+fence+"\n\nEnd";
- assert.equal(C.formatInstructions(input),want);
- assert.equal(C.formatInstructions(want),want);
- assert.equal(C.formatInstructions("x".repeat(8001)).length,8001);
- assert.equal(C.formatInstructions(fence+"\n\n\n"),fence+"\n\n\n");
-});
-test("revision prompt and cap preserve original text and honor smaller native limit",()=>{
+test("instruction counter honors smaller native limit",()=>{
  assert.equal(C.instructionLimit(-1),8000);
  assert.equal(C.instructionLimit(9000),8000);
  assert.equal(C.instructionLimit(4000),4000);
  assert.equal(C.instructionLimit(0),0);
- const text="Keep all rules, including 😀.";
- const prompt=C.instructionRevisionPrompt(text,4000);
- assert.ok(prompt.includes(text));assert.match(prompt,/4000 UTF-16/);
- assert.match(prompt,/instead of pretending/);
 });
 test("composer shortcuts select an adjacent non-overlapping placement",()=>{
  const right={left:100,right:400,top:400,bottom:480,width:300,height:80};
@@ -325,24 +312,12 @@ test("V3 initializes fresh and persists migration once without reseeding on down
  assert.deepEqual(C.upgradeCatalog({},"key"),C.starters);
 });
 
-test("revision handoff is scoped, bounded and never stored or submitted",async()=>{
+test("removed revision route is inert and cannot open tabs or store instructions",async()=>{
  const b=backgroundFixture({createTab:true,reply:"inserted"});
- const request={type:"gc-start-revision",text:"Keep every constraint.",limit:8000};
- assert.equal((await b.message(request,{...trustedSender,frameId:1})).ok,false);
- assert.equal((await b.message({...request,limit:8001},trustedSender)).ok,false);
- assert.equal((await b.message({...request,text:""},trustedSender)).ok,false);
+ const result=await b.message({type:"gc-start-revision",text:"Synthetic instructions",limit:8000},trustedSender);
+ assert.equal(result,undefined);
  assert.deepEqual(b.calls,[]);
- assert.equal((await b.message(request,trustedSender)).ok,true);
- assert.deepEqual(b.calls[0],["create",{url:"https://chatgpt.com/?temporary-chat=true",active:true}]);
- assert.equal(b.calls[1][0],"message");assert.equal(b.calls[1][1],42);
- assert.equal(b.calls[1][2].type,"gc-revision-draft");
- assert.match(b.calls[1][2].text,/Keep every constraint/);
- assert.deepEqual(b.calls[1][3],{frameId:0});assert.equal(b.calls.length,2);
  assert.deepEqual(b.counts(),{reads:0,writes:0});
-});
-test("revision handoff stops on blocked destination",async()=>{
- const b=backgroundFixture({createTab:true,reply:"blocked"});
- const r=await b.message({type:"gc-start-revision",text:"Rules",limit:8000},trustedSender);
- assert.equal(r.ok,false);assert.equal(r.opened,true);assert.equal(b.calls.length,2);
- assert.deepEqual(b.counts(),{reads:0,writes:0});
+ assert.equal(C.instructionRevisionPrompt,undefined);
+ assert.equal(C.formatInstructions,undefined);
 });

@@ -46,9 +46,6 @@ class Fixture(BaseHTTPRequestHandler):
                 body=body.replace(b"</header>",b'<button id=ambiguous aria-label="Start temporary chat" onclick="window.temporary++">Temporary chat</button></header>')
             elif case=="unconfirmed":
                 body=body.replace(b'aria-label="Start temporary chat" aria-pressed=true',b'aria-label="Temporary chat"')
-            elif case=="rich":
-                body=body.replace(b'<textarea id=prompt-textarea aria-label=Prompt></textarea>',b'<div id=prompt-textarea contenteditable=true role=textbox class="ProseMirror" style="min-height:60px"><p><br class="ProseMirror-trailingBreak"></p></div>')
-                body=body.replace(b"<script>window.temporary",b"<script>history.replaceState(null,'','/?temporary-chat=true&fixture=rich');window.temporary")
             elif case=="draft":
                 body=body.replace(b"aria-label=Prompt></textarea>",b"aria-label=Prompt>Preserve destination draft</textarea>")
             elif case!="normal":
@@ -78,7 +75,6 @@ class Fixture(BaseHTTPRequestHandler):
               <h2 id=project-title>Project settings</h2>
               <label for=instructions>Instructions</label><textarea id=instructions maxlength=8000>Existing private fixture instructions</textarea>
               <label for=description>Description</label><textarea id=description>Other field</textarea>
-              <button id=fixture-copy type=button onclick="navigator.clipboard.writeText(window.fixtureClipboard).then(()=>window.fixtureCopied=true,()=>window.fixtureCopied=false)">Copy synthetic revision</button>
               <button id=save onclick="window.saved++;document.querySelector('#project').hidden=true">Save</button>
               <button id=cancel onclick="document.querySelector('#project').hidden=true">Cancel</button>
             </section></main><script>window.saved=0</script>"""
@@ -335,81 +331,22 @@ def resource_qualification(m,proc,xpi,url):
 def project_workflow_qualification(m,url):
     m.call("WebDriver:Navigate",url=url+"project")
     m.click(m.find("#open-project"))
-    until(lambda:m.js("return !!document.querySelector('.gc-project-revision')"))
-    assert m.js("return document.querySelectorAll('.gc-project-revision').length===1")
-    original=m.js("return document.querySelector('#instructions').value")
-    assert m.js("return document.querySelectorAll('.gc-project-revision textarea').length===0")
-    def handles():
-        result=m.call("WebDriver:GetWindowHandles")
-        return set(result.get("value",result) if isinstance(result,dict) else result)
-    def open_revision(expected,rich=False):
-        Fixture.temporary_case="rich" if rich else "normal"
-        source=m.call("WebDriver:GetWindowHandle")["value"]
-        before=handles()
-        m.click(m.find(".gc-project-revision > button"))
-        new=until(lambda: (handles()-before) or None)
-        assert len(new)==1
-        m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
-        until(lambda:m.js("const n=document.querySelector('#prompt-textarea');return new URL(location.href).searchParams.get('temporary-chat')==='true' && (n?.value??n?.innerText??'').includes(arguments[0])",expected))
-        assert m.js("const n=document.querySelector('#prompt-textarea');return (n.value??n.innerText).includes('8000 UTF-16')")
-        if rich:
-            assert m.js("return document.querySelector('#prompt-textarea').isContentEditable && new URL(location.href).searchParams.get('fixture')==='rich'")
-            print("PASS rich-text placeholder and additional query parameter handoff",flush=True)
-        Fixture.temporary_case="normal"
-        assert m.js("return window.sent===0 && window.temporary===0")
-        m.call("WebDriver:CloseWindow")
-        m.call("WebDriver:SwitchToWindow",handle=source)
-        assert handles()==before
-        until(lambda:m.js("return !document.querySelector('.gc-project-revision button:nth-child(2)').disabled"))
-        assert m.js("return document.querySelector('#instructions').value")==expected
-    def click_paste():
-        m.click(m.find(".gc-project-revision button:nth-child(2)"))
-    def paste(value,already_armed=False):
-        m.js("window.fixtureClipboard=arguments[0];window.fixtureCopied=null",value)
-        m.click(m.find("#fixture-copy"))
-        until(lambda:m.js("return window.fixtureCopied===true"))
-        if not already_armed:
-            click_paste()
-        else:
-            m.js("document.querySelector('#instructions').focus()")
-        m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue009"},{"type":"keyDown","value":"v"},{"type":"keyUp","value":"v"},{"type":"keyUp","value":"\ue009"}]}])
-        m.call("WebDriver:ReleaseActions")
-        time.sleep(.2)
-    open_revision(original,rich=True)
-    print("PASS one-click AI draft handoff; exact source, limit, native Temporary Chat URL; no second editor or send",flush=True)
-    m.js("const n=document.querySelector('#description');n.focus();n.select()")
-    m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue009"},{"type":"keyDown","value":"v"},{"type":"keyUp","value":"v"},{"type":"keyUp","value":"\ue009"}]}])
-    m.call("WebDriver:ReleaseActions")
-    until(lambda:m.js("return document.querySelector('#description').value.includes(arguments[0])",original))
-    assert m.js("return document.querySelector('#description').value.includes('8000 UTF-16')")
-    m.js("document.querySelector('#description').value='Other field'")
-    print("PASS revision request independently read back via native clipboard paste",flush=True)
-    paste("x"*8001)
-    assert m.js("return document.querySelector('#instructions').value")==original
-    assert "exceeds" in m.js("return document.querySelector('.gc-revision-notice').textContent")
-    m.js("document.querySelector('#instructions').maxLength=4000")
-    paste("x"*4001)
-    assert m.js("return document.querySelector('#instructions').value")==original
-    m.js("document.querySelector('#instructions').maxLength=8000")
-    paste("x"*8000)
-    assert m.js("return document.querySelector('#instructions').value.length===8000"), m.js("return {len:document.querySelector('#instructions').value.length,notice:document.querySelector('.gc-revision-notice').textContent}")
-    m.click(m.find(".gc-project-revision button:nth-child(3)"))
-    assert m.js("return document.querySelector('#instructions').value")==original
-    print("PASS exact cap, lower native limit, rejection and undo in native editor",flush=True)
-    open_revision(original)
-    click_paste()
-    m.js("const n=document.querySelector('#instructions');n.value='Changed externally';n.dispatchEvent(new Event('input',{bubbles:true}))")
-    paste("Stale revision",already_armed=True)
-    assert m.js("return document.querySelector('#instructions').value")== "Changed externally"
-    m.click(m.find(".gc-project-revision button:nth-child(4)"))
-    open_revision("Changed externally")
-    paste("## Mission\n\nKeep all rules.")
-    assert m.js("return document.querySelector('#instructions').value")== "## Mission\n\nKeep all rules."
-    assert m.js("return document.querySelector('#unrelated').value==='Other setting' && document.querySelector('#description').value==='Other field' && window.saved===0")
-    m.click(m.find("#save"))
-    assert m.js("return window.saved===1")
+    until(lambda:m.js("return !!document.querySelector('.gc-project-character-counter')"))
+    assert m.js("return document.querySelectorAll('.gc-project-character-counter').length===1")
+    assert m.js("return !document.querySelector('.gc-project-revision,.gc-revision-notice')")
+    assert m.js("return document.querySelector('#instructions').value==='Existing private fixture instructions'")
+    assert m.js("return document.querySelector('#instructions').classList.contains('gc-project-instructions-editor')")
+    m.js("const e=document.createElement('div');e.className='gc-project-revision';e.textContent='Obsolete control';document.querySelector('.gc-project-character-counter').after(e)")
     until(lambda:m.js("return !document.querySelector('.gc-project-revision')"))
-    print("PASS stale paste rejection, explicit revision paste and separate native Save",flush=True)
+    m.js("const e=document.querySelector('#instructions');e.value='x'.repeat(8000);e.dispatchEvent(new Event('input',{bubbles:true}))")
+    assert m.js("return document.querySelector('.gc-project-character-counter').dataset.state==='full'")
+    m.js("document.querySelector('#instructions').maxLength=4000")
+    until(lambda:m.js("return document.querySelector('.gc-project-character-counter').firstChild.textContent.endsWith('/ 4,000 characters')"))
+    assert m.js("return document.querySelector('#instructions').value.length===8000")
+    assert m.js("return window.saved===0 && document.querySelector('#unrelated').value==='Other setting' && document.querySelector('#description').value==='Other field'")
+    m.click(m.find("#cancel"))
+    until(lambda:m.js("return !document.querySelector('.gc-project-character-counter')"))
+    print("PASS revision feature absent, obsolete controls removed, character counter and native editor preserved",flush=True)
     m.call("WebDriver:SetWindowRect",width=1000,height=700)
     m.call("WebDriver:Navigate",url=url+"shortcuts")
     root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]
@@ -536,7 +473,7 @@ def main():
     parser.add_argument("--native-shortcut-qualification",action="store_true",help="Use private xvfb-run X11 display for native shortcut test")
     parser.add_argument("--quick-prompt-qualification",action="store_true",help="Test single-click prompt insertion and append in synthetic composers")
     parser.add_argument("--temporary-safety-qualification",action="store_true",help="Test synthetic ambiguous, already-active, hidden, unknown and draft-bearing Temporary Chat destinations")
-    parser.add_argument("--project-workflow-qualification",action="store_true",help="Qualify revision and composer shortcuts in isolated synthetic fixtures")
+    parser.add_argument("--project-workflow-qualification",action="store_true",help="Qualify project counter and composer shortcuts in isolated synthetic fixtures")
     parser.add_argument("--resource-qualification",action="store_true",help="Compare isolated browser baseline to candidate with synthetic fixture and provisional budgets")
     parser.add_argument("--persistent-qualification",action="store_true",help="Verify signed permanent installation and restart with synthetic data only")
     parser.add_argument("--backup-qualification",action="store_true",help="Exercise actual downloaded files and import/restore using synthetic data")

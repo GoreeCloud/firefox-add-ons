@@ -38,76 +38,6 @@ function updateCounter(field,entry){
   entry.state=state;
  }
 }
-function revisionControl(field,entry){
- const wrapper=document.createElement("div");wrapper.className="gc-project-revision";
- const button=(label,action)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();action();});return b;};
- const notice=document.createElement("div");notice.className="gc-revision-notice";notice.setAttribute("role","status");
- let original=null,applied=null,busy=false,armed=false,generation=0;
- const valid=()=>field.isConnected&&!field.disabled&&!field.readOnly&&counters.get(field)===entry&&!!field.closest(DIALOG)&&!field.closest("[hidden],[aria-hidden='true'],[inert]");
- const change=value=>{
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(field,value);
-  field.dispatchEvent(new Event("input",{bubbles:true}));field.dispatchEvent(new Event("change",{bubbles:true}));
- };
- const update=()=>{
-  open.disabled=busy||original!==null||!valid()||!field.value.trim();
-  paste.hidden=original===null||applied!==null;
-  copyRequest.hidden=original===null||applied!==null;
-  copyRequest.disabled=busy||!valid()||field.value!==original;
-  paste.disabled=busy||!valid()||field.value!==original;
-  undo.hidden=applied===null;
-  undo.disabled=!valid()||field.value!==applied;
-  cancel.hidden=original===null;
-  cancel.textContent=applied===null?"Cancel revision":"Finish revision";
- };
- const close=(restore=false)=>{generation++;original=null;applied=null;armed=false;busy=false;notice.textContent="";update();if(restore&&open.isConnected)open.focus();};
- const open=button("Revise instructions with ChatGPT",async()=>{
-  if(!valid()||busy||!navigator.userActivation?.isActive)return;
-  if(original!==null){notice.textContent="Finish or cancel the current revision first.";return;}
-  original=field.value;busy=true;const request=++generation;
-  notice.textContent="Copying the revision request and opening a Temporary Chat. Nothing is sent until you press Send.";update();
-  let copied=false;
-  try{await navigator.clipboard.writeText(C.instructionRevisionPrompt(original,limitFor(field)));copied=true;}catch{}
-  if(request!==generation||!valid()||field.value!==original){if(request===generation){close();notice.textContent="Original instructions changed. Restart revision.";}return;}
-  let result;
-  try{result=await browser.runtime.sendMessage({type:"gc-start-revision",text:original,limit:limitFor(field)});}catch{}
-  if(request!==generation||!valid())return;
-  busy=false;
-  if(result?.ok)notice.textContent="In the new chat, review and send the request. Copy the revised answer, return here, then choose Paste revision.";
-  else if(result?.opened){notice.textContent=copied?"Automatic insertion unavailable. In the new Temporary Chat, press Ctrl+V to paste the copied revision request, then Send.":"Automatic insertion unavailable. Use Copy revision request, then paste into the new Temporary Chat.";}
-  else{notice.textContent=copied?"Revision chat unavailable. Request copied; open a Temporary Chat and paste it there.":"Could not prepare revision chat. Use Copy revision request to retry manually."; }
-  update();
- });
- const copyRequest=button("Copy revision request",async()=>{
-  if(!valid()||busy||original===null||field.value!==original)return;
-  try{await navigator.clipboard.writeText(C.instructionRevisionPrompt(original,limitFor(field)));notice.textContent="Revision request copied. Paste into a Temporary Chat and send when ready.";}
-  catch{notice.textContent="Clipboard unavailable. Original instructions unchanged.";}
- });
- const paste=button("Paste revision",()=>{
-  if(!valid()||field.value!==original||applied!==null)return;
-  armed=true;field.focus();field.select();
-  notice.textContent="Press Ctrl+V (or use Paste) to replace the instructions with your copied revision. Over-limit text will be rejected. Review before Save.";
- });
- const undo=button("Undo revision",()=>{
-  if(!valid()||field.value!==applied)return;
-  const value=original;change(value);close();field.focus();
- });
- const cancel=button("Finish / cancel revision",()=>close());
- // Intercept only a user-initiated paste armed by the explicit Paste revision action.
- // Read only the clipboard payload of that event; never grant clipboard-read access.
- const onPaste=e=>{
-  if(!armed)return;
-  e.preventDefault();e.stopImmediatePropagation();armed=false;
-  if(!valid()||field.value!==original){notice.textContent="Original instructions changed. Restart revision.";update();return;}
-  const value=e.clipboardData?.getData("text/plain");
-  if(!value||!value.trim()||value.length>limitFor(field)){notice.textContent="Revision is empty or exceeds the "+limitFor(field)+" character limit. Original unchanged.";update();return;}
-  applied=value;change(value);
-  if(field.value!==value){notice.textContent="The page changed the pasted revision. Review the native editor.";update();return;}
-  notice.textContent="Revision applied to the original editor. Review the wording and use the native Save button when ready.";update();
- };
- field.addEventListener("paste",onPaste);
- wrapper.append(open,paste,undo,cancel,copyRequest,notice);
- return {wrapper,update,close:()=>{field.removeEventListener("paste",onPaste);close();}};
-}
 function attachCounter(field){
  let entry=counters.get(field);
  if(!entry){
@@ -117,13 +47,11 @@ function attachCounter(field){
   live.className="gc-project-counter-sr";live.setAttribute("role","status");live.setAttribute("aria-live","polite");
   node.append(value,detail,live);
   entry={node,value,detail,live,state:null};
-  entry.revision=revisionControl(field,entry);
-  entry.update=()=>{updateCounter(field,entry);entry.revision.update();};
+  entry.update=()=>updateCounter(field,entry);
   field.addEventListener("input",entry.update);field.addEventListener("change",entry.update);
   counters.set(field,entry);
  }
  if(field.nextElementSibling!==entry.node)field.after(entry.node);
- if(entry.node.nextElementSibling!==entry.revision.wrapper)entry.node.after(entry.revision.wrapper);
  const ids=(field.getAttribute("aria-describedby")||"").split(/\s+/).filter(Boolean);
  if(!ids.includes(entry.node.id))field.setAttribute("aria-describedby",[...ids,entry.node.id].join(" "));
  entry.update();
@@ -132,7 +60,7 @@ function detachCounter(field,entry){
  field.removeEventListener("input",entry.update);field.removeEventListener("change",entry.update);
  const ids=(field.getAttribute("aria-describedby")||"").split(/\s+/).filter(x=>x&&x!==entry.node.id);
  if(ids.length)field.setAttribute("aria-describedby",ids.join(" "));else field.removeAttribute("aria-describedby");
- entry.revision.close(false);entry.revision.wrapper.remove();entry.node.remove();counters.delete(field);
+ entry.node.remove();counters.delete(field);
 }
 function reconcile(){
  const selected=new Set(), modals=new Set();
@@ -161,7 +89,8 @@ function reconcile(){
    node.remove();
   }
  }
- for(const node of document.querySelectorAll(".gc-project-revision"))if(![...counters.values()].some(entry=>entry.revision.wrapper===node))node.remove();
+ // Remove obsolete controls left by an older temporary add-on instance.
+ for(const node of document.querySelectorAll(".gc-project-revision"))node.remove();
  for(const node of selected){node.classList.add(EDITOR);attachCounter(node);}
  for(const node of modals)node.classList.add(MODAL);
 }

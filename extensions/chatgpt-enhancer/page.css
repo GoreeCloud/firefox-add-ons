@@ -51,13 +51,3 @@ textarea.gc-project-instructions-editor {
 .gc-project-character-counter[data-state="full"],
 .gc-project-character-counter[data-state="over"] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .gc-project-counter-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-
-/* Compact AI revision actions; only the native instruction field is edited. */
-.gc-project-revision { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 12px; min-width: 0; }
-.gc-project-revision button { border-radius: 12px; border: 1px solid currentColor; padding: 8px 12px; min-height: 36px; font: inherit; color: inherit; background: transparent; cursor: pointer; }
-.gc-project-revision button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.gc-project-revision button:disabled { opacity: .45; cursor: not-allowed; }
-.gc-project-revision button[hidden] { display: none !important; }
-.gc-revision-notice { flex-basis: 100%; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.gc-revision-notice:empty { display: none; }

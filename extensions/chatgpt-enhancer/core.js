@@ -192,31 +192,8 @@
       return result;
     };
   }
-  // Only structure whitespace outside fenced code. Never silently discard text.
-  function formatInstructions(value){
-    if(typeof value!=="string")throw Error("Invalid instructions");
-    const lines=value.replace(/\r\n?/g,"\n").split("\n"),out=[];
-    let fence=null;
-    for(const line of lines){
-      const match=line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
-      if(fence){
-        out.push(line);
-        if(match&&match[1][0]===fence[0]&&match[1].length>=fence.length&&!match[2].trim())fence=null;
-        continue;
-      }
-      if(match){fence=match[1];out.push(line);continue;}
-      if(!line.trim()){if(out.length&&out.at(-1)!=="")out.push("");continue;}
-      if(/^ {0,3}#{1,6}\s+\S/.test(line)&&out.length&&out.at(-1)!=="")out.push("");
-      out.push(line);
-    }
-    if(!fence&&out.at(-1)==="")out.pop();
-    return out.join("\n");
-  }
   function instructionLimit(nativeLimit){
     return Number.isInteger(nativeLimit)&&nativeLimit>=0?Math.min(8000,nativeLimit):8000;
-  }
-  function instructionRevisionPrompt(text,limit){
-    return "Revise, organize and structure the project instructions below into clear sections. Preserve every substantive requirement, constraint, priority, exception and intent. Remove only genuine redundancy. Do not invent new requirements. Return only the revised instructions as plain Markdown (no enclosing code fence or commentary), using no more than "+instructionLimit(limit)+" UTF-16 characters (including spaces and line breaks). Concisely merge genuine duplicates, use descriptive headings and actionable language. If the constraints cannot fit safely, explain the conflict instead of pretending the result is complete.\n\n--- BEGIN PROJECT INSTRUCTIONS ---\n"+text+"\n--- END PROJECT INSTRUCTIONS ---";
   }
   function dockPosition(rect,viewportWidth,viewportHeight,width,height){
     const margin=8,gap=8;
@@ -230,6 +207,6 @@
     if(rect.bottom+gap+height<=viewportHeight-margin)return {left,top:rect.bottom+gap,placement:"below"};
     return null;
   }
-  const api={formatInstructions,instructionLimit,instructionRevisionPrompt,dockPosition,MAX,LIMIT,LEGACY,STARTER_REV,PREF,PREVIOUS_REV,retiredStarters,previousStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
+  const api={instructionLimit,dockPosition,MAX,LIMIT,LEGACY,STARTER_REV,PREF,PREVIOUS_REV,retiredStarters,previousStarters,starters,preferences,upgradeCatalog,normalize,folderPath,folders,variables,fill,filter,parseBackup,backup,library,mutate,writer,fromStorage,legacySnippets};
   if(typeof module!=="undefined") module.exports=api; else root.GCEnhancer=api;
 })(globalThis);
