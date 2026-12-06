@@ -216,7 +216,7 @@
     return Number.isInteger(nativeLimit)&&nativeLimit>=0?Math.min(8000,nativeLimit):8000;
   }
   function instructionRevisionPrompt(text,limit){
-    return "Revise, organize and structure the project instructions below into clear sections. Preserve every substantive requirement, constraint, priority, exception and intent. Remove only genuine redundancy. Do not invent new requirements. Return only the revised instructions, using no more than "+instructionLimit(limit)+" UTF-16 characters (including spaces and line breaks). Do not silently omit material to fit; flag any unresolved tradeoffs for review.\n\n--- BEGIN PROJECT INSTRUCTIONS ---\n"+text+"\n--- END PROJECT INSTRUCTIONS ---";
+    return "Revise, organize and structure the project instructions below into clear sections. Preserve every substantive requirement, constraint, priority, exception and intent. Remove only genuine redundancy. Do not invent new requirements. Return only the revised instructions as plain Markdown (no enclosing code fence or commentary), using no more than "+instructionLimit(limit)+" UTF-16 characters (including spaces and line breaks). Concisely merge genuine duplicates, use descriptive headings and actionable language. If the constraints cannot fit safely, explain the conflict instead of pretending the result is complete.\n\n--- BEGIN PROJECT INSTRUCTIONS ---\n"+text+"\n--- END PROJECT INSTRUCTIONS ---";
   }
   function dockPosition(rect,viewportWidth,viewportHeight,width,height){
     const margin=8,gap=8;

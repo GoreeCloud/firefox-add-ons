@@ -75,6 +75,7 @@ class Fixture(BaseHTTPRequestHandler):
               <h2 id=project-title>Project settings</h2>
               <label for=instructions>Instructions</label><textarea id=instructions maxlength=8000>Existing private fixture instructions</textarea>
               <label for=description>Description</label><textarea id=description>Other field</textarea>
+              <button id=fixture-copy type=button onclick="navigator.clipboard.writeText(window.fixtureClipboard).then(()=>window.fixtureCopied=true,()=>window.fixtureCopied=false)">Copy synthetic revision</button>
               <button id=save onclick="window.saved++;document.querySelector('#project').hidden=true">Save</button>
               <button id=cancel onclick="document.querySelector('#project').hidden=true">Cancel</button>
             </section></main><script>window.saved=0</script>"""
@@ -334,45 +335,66 @@ def project_workflow_qualification(m,url):
     until(lambda:m.js("return !!document.querySelector('.gc-project-revision')"))
     assert m.js("return document.querySelectorAll('.gc-project-revision').length===1")
     original=m.js("return document.querySelector('#instructions').value")
-    def open_revision():
+    assert m.js("return document.querySelectorAll('.gc-project-revision textarea').length===0")
+    def handles():
+        result=m.call("WebDriver:GetWindowHandles")
+        return set(result.get("value",result) if isinstance(result,dict) else result)
+    def open_revision(expected):
+        source=m.call("WebDriver:GetWindowHandle")["value"]
+        before=handles()
         m.click(m.find(".gc-project-revision > button"))
-        until(lambda:m.js("return !document.querySelector('.gc-project-revision-pane').hidden"))
-    def draft(value):
-        m.js("const n=document.querySelector('.gc-project-revision textarea');n.value=arguments[0];n.dispatchEvent(new Event('input',{bubbles:true}));",value)
-    def click_label(label):
-        m.js("const b=[...document.querySelectorAll('.gc-project-revision-pane button')].find(n=>n.textContent===arguments[0]);b.click()",label)
-    open_revision()
+        new=until(lambda: (handles()-before) or None)
+        assert len(new)==1
+        m.call("WebDriver:SwitchToWindow",handle=next(iter(new)))
+        until(lambda:m.js("return location.href==='https://chatgpt.com/?temporary-chat=true' && document.querySelector('#prompt-textarea')?.value.includes(arguments[0])",expected))
+        assert m.js("return document.querySelector('#prompt-textarea').value.includes('8000 UTF-16')")
+        assert m.js("return window.sent===0 && window.temporary===0")
+        m.call("WebDriver:CloseWindow")
+        m.call("WebDriver:SwitchToWindow",handle=source)
+        assert handles()==before
+        until(lambda:m.js("return !document.querySelector('.gc-project-revision button:nth-child(2)').disabled"))
+        assert m.js("return document.querySelector('#instructions').value")==expected
+    def click_paste():
+        m.click(m.find(".gc-project-revision button:nth-child(2)"))
+    def paste(value,already_armed=False):
+        m.js("window.fixtureClipboard=arguments[0];window.fixtureCopied=null",value)
+        m.click(m.find("#fixture-copy"))
+        until(lambda:m.js("return window.fixtureCopied===true"))
+        if not already_armed:
+            click_paste()
+        else:
+            m.js("document.querySelector('#instructions').focus()")
+        m.call("WebDriver:PerformActions",actions=[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue009"},{"type":"keyDown","value":"v"},{"type":"keyUp","value":"v"},{"type":"keyUp","value":"\ue009"}]}])
+        m.call("WebDriver:ReleaseActions")
+        time.sleep(.2)
+    open_revision(original)
+    print("PASS one-click AI draft handoff; exact source, limit, native Temporary Chat URL; no second editor or send",flush=True)
+    paste("x"*8001)
     assert m.js("return document.querySelector('#instructions').value")==original
-    draft("x"*8001)
-    assert m.js("return document.querySelector('.gc-revision-apply').disabled && document.querySelector('.gc-revision-count').dataset.over==='true'")
-    m.js("document.querySelector('.gc-revision-apply').click()")
-    assert m.js("return document.querySelector('#instructions').value")==original
-    draft("x"*8000)
-    assert m.js("return !document.querySelector('.gc-revision-apply').disabled")
+    assert "exceeds" in m.js("return document.querySelector('.gc-revision-notice').textContent")
     m.js("document.querySelector('#instructions').maxLength=4000")
-    until(lambda:m.js("return document.querySelector('.gc-revision-apply').disabled"))
-    m.js("document.querySelector('#instructions').maxLength=8000")
-    until(lambda:m.js("return !document.querySelector('.gc-revision-apply').disabled"))
-    click_label("Cancel")
+    paste("x"*4001)
     assert m.js("return document.querySelector('#instructions').value")==original
-    print("PASS revision preview, exact 8000 cap, lower native cap and cancel preserve original",flush=True)
-    open_revision()
-    draft("Proposed stale edit")
+    m.js("document.querySelector('#instructions').maxLength=8000")
+    paste("x"*8000)
+    assert m.js("return document.querySelector('#instructions').value.length===8000"), m.js("return {len:document.querySelector('#instructions').value.length,notice:document.querySelector('.gc-revision-notice').textContent}")
+    m.click(m.find(".gc-project-revision button:nth-child(3)"))
+    assert m.js("return document.querySelector('#instructions').value")==original
+    print("PASS exact cap, lower native limit, rejection and undo in native editor",flush=True)
+    open_revision(original)
+    click_paste()
     m.js("const n=document.querySelector('#instructions');n.value='Changed externally';n.dispatchEvent(new Event('input',{bubbles:true}))")
-    assert m.js("return document.querySelector('.gc-revision-apply').disabled")
-    click_label("Cancel")
+    paste("Stale revision",already_armed=True)
     assert m.js("return document.querySelector('#instructions').value")== "Changed externally"
-    open_revision()
-    draft("## Mission\n\n\nKeep all rules.")
-    click_label("Format locally")
-    assert m.js("return document.querySelector('.gc-project-revision textarea').value")=="## Mission\n\nKeep all rules."
-    m.click(m.find(".gc-revision-apply"))
-    assert m.js("return document.querySelector('#instructions').value")=="## Mission\n\nKeep all rules."
+    m.click(m.find(".gc-project-revision button:nth-child(4)"))
+    open_revision("Changed externally")
+    paste("## Mission\n\nKeep all rules.")
+    assert m.js("return document.querySelector('#instructions').value")== "## Mission\n\nKeep all rules."
     assert m.js("return document.querySelector('#unrelated').value==='Other setting' && document.querySelector('#description').value==='Other field' && window.saved===0")
     m.click(m.find("#save"))
     assert m.js("return window.saved===1")
     until(lambda:m.js("return !document.querySelector('.gc-project-revision')"))
-    print("PASS stale revision rejection, local formatting, explicit apply and separate native Save",flush=True)
+    print("PASS stale paste rejection, explicit revision paste and separate native Save",flush=True)
     m.call("WebDriver:SetWindowRect",width=1000,height=700)
     m.call("WebDriver:Navigate",url=url+"shortcuts")
     root=m.call("WebDriver:GetShadowRoot",id=until(lambda:m.find("#gc-enhancer-host")))["value"][SHADOW]

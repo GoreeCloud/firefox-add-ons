@@ -256,7 +256,7 @@ test("revision prompt and cap preserve original text and honor smaller native li
  const text="Keep all rules, including 😀.";
  const prompt=C.instructionRevisionPrompt(text,4000);
  assert.ok(prompt.includes(text));assert.match(prompt,/4000 UTF-16/);
- assert.match(prompt,/Do not silently omit/);
+ assert.match(prompt,/instead of pretending/);
 });
 test("composer shortcuts select an adjacent non-overlapping placement",()=>{
  const right={left:100,right:400,top:400,bottom:480,width:300,height:80};
@@ -323,4 +323,26 @@ test("V3 initializes fresh and persists migration once without reseeding on down
  await write({kind:"delete",expected:data.key[0]});
  assert.deepEqual(await write({kind:"initialize"}),[]);
  assert.deepEqual(C.upgradeCatalog({},"key"),C.starters);
+});
+
+test("revision handoff is scoped, bounded and never stored or submitted",async()=>{
+ const b=backgroundFixture({createTab:true,reply:"inserted"});
+ const request={type:"gc-start-revision",text:"Keep every constraint.",limit:8000};
+ assert.equal((await b.message(request,{...trustedSender,frameId:1})).ok,false);
+ assert.equal((await b.message({...request,limit:8001},trustedSender)).ok,false);
+ assert.equal((await b.message({...request,text:""},trustedSender)).ok,false);
+ assert.deepEqual(b.calls,[]);
+ assert.equal((await b.message(request,trustedSender)).ok,true);
+ assert.deepEqual(b.calls[0],["create",{url:"https://chatgpt.com/?temporary-chat=true",active:true}]);
+ assert.equal(b.calls[1][0],"message");assert.equal(b.calls[1][1],42);
+ assert.equal(b.calls[1][2].type,"gc-revision-draft");
+ assert.match(b.calls[1][2].text,/Keep every constraint/);
+ assert.deepEqual(b.calls[1][3],{frameId:0});assert.equal(b.calls.length,2);
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
+});
+test("revision handoff stops on blocked destination",async()=>{
+ const b=backgroundFixture({createTab:true,reply:"blocked"});
+ const r=await b.message({type:"gc-start-revision",text:"Rules",limit:8000},trustedSender);
+ assert.equal(r.ok,false);assert.equal(b.calls.length,2);
+ assert.deepEqual(b.counts(),{reads:0,writes:0});
 });

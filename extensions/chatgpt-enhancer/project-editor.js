@@ -41,50 +41,61 @@ function updateCounter(field,entry){
 function revisionControl(field,entry){
  const wrapper=document.createElement("div");wrapper.className="gc-project-revision";
  const button=(label,action)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();action();});return b;};
- const open=button("Revise instructions",()=>start());open.setAttribute("aria-expanded","false");
- const pane=document.createElement("section");pane.hidden=true;pane.className="gc-project-revision-pane";
- const title=document.createElement("strong");title.textContent="Review revised instructions";
- const desc=document.createElement("p");desc.textContent="Local formatting preserves instruction text. Edit the proposed revision, or copy an AI revision prompt and paste its result here. Nothing is sent or saved automatically.";
- const label=document.createElement("label");label.textContent="Proposed instructions";
- const draft=document.createElement("textarea");draft.setAttribute("aria-label","Proposed instructions");label.append(draft);
- const count=document.createElement("div");count.setAttribute("role","status");count.className="gc-revision-count";
- const notice=document.createElement("div");notice.setAttribute("role","status");notice.className="gc-revision-notice";
- let original=null;
- const update=()=>{
-  if(pane.hidden)return;
-  const limit=limitFor(field),remaining=limit-draft.value.length;
-  count.textContent=draft.value.length.toLocaleString("en-US")+" / "+limit.toLocaleString("en-US")+" characters · "+(remaining<0?(-remaining).toLocaleString("en-US")+" over limit":remaining.toLocaleString("en-US")+" remaining");
-  count.dataset.over=String(remaining<0);
-  apply.disabled=remaining<0||field.value!==original||!field.isConnected||field.readOnly||field.disabled;
- };
- const close=(restore=true)=>{pane.hidden=true;open.setAttribute("aria-expanded","false");draft.value="";original=null;notice.textContent="";if(restore&&open.isConnected)open.focus();};
- function start(){
-  if(!pane.hidden){close();return;}
-  original=field.value;draft.value=C.formatInstructions(original);pane.hidden=false;open.setAttribute("aria-expanded","true");notice.textContent="Review the proposed wording before applying.";update();draft.focus();
- }
- const format=button("Format locally",()=>{draft.value=C.formatInstructions(draft.value);notice.textContent="Formatting updated. Review the text.";update();});
- const reset=button("Restore original",()=>{draft.value=original??"";notice.textContent="Original restored in preview.";update();});
- const copy=button("Copy AI revision prompt",async()=>{
-  if(original===null||field.value!==original){notice.textContent="Original instructions changed. Close and reopen the revision.";return;}
-  try{await navigator.clipboard.writeText(C.instructionRevisionPrompt(draft.value,limitFor(field)));notice.textContent="Copied. Paste into a chat only if you choose to share these instructions. Review and paste the result here.";}
-  catch{notice.textContent="Clipboard unavailable. Copy the proposed instructions manually.";}
- });
- const cancel=button("Cancel",()=>close());
- const apply=button("Apply to instructions",()=>{
-  update();
-  if(apply.disabled||counters.get(field)!==entry||!field.closest(DIALOG)||field.closest("[hidden],[aria-hidden='true'],[inert]")){notice.textContent="Cannot apply: the original field changed, disappeared, or the draft exceeds its limit.";return;}
-  const value=draft.value;
+ const notice=document.createElement("div");notice.className="gc-revision-notice";notice.setAttribute("role","status");
+ let original=null,applied=null,busy=false,armed=false,generation=0;
+ const valid=()=>field.isConnected&&!field.disabled&&!field.readOnly&&counters.get(field)===entry&&!!field.closest(DIALOG)&&!field.closest("[hidden],[aria-hidden='true'],[inert]");
+ const change=value=>{
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(field,value);
   field.dispatchEvent(new Event("input",{bubbles:true}));field.dispatchEvent(new Event("change",{bubbles:true}));
-  if(field.value!==value){notice.textContent="The page rejected the revision. Review the native field before saving.";update();return;}
-  close(false);field.focus();updateCounter(field,entry);
+ };
+ const update=()=>{
+  open.disabled=busy||original!==null||!valid()||!field.value.trim();
+  paste.hidden=original===null||applied!==null;
+  paste.disabled=busy||!valid()||field.value!==original;
+  undo.hidden=applied===null;
+  undo.disabled=!valid()||field.value!==applied;
+  cancel.hidden=original===null;
+  cancel.textContent=applied===null?"Cancel revision":"Finish revision";
+ };
+ const close=(restore=false)=>{generation++;original=null;applied=null;armed=false;busy=false;notice.textContent="";update();if(restore&&open.isConnected)open.focus();};
+ const open=button("Revise instructions with ChatGPT",async()=>{
+  if(!valid()||busy||!navigator.userActivation?.isActive)return;
+  if(original!==null){notice.textContent="Finish or cancel the current revision first.";return;}
+  original=field.value;busy=true;const request=++generation;
+  notice.textContent="Opening a Temporary Chat with a prepared revision request. Nothing is sent until you press Send.";update();
+  let result;
+  try{result=await browser.runtime.sendMessage({type:"gc-start-revision",text:original,limit:limitFor(field)});}catch{}
+  if(request!==generation||!valid())return;
+  busy=false;
+  if(result?.ok)notice.textContent="In the new chat, review and send the request. Copy the revised answer, return here, then choose Paste revision.";
+  else{original=null;notice.textContent=result?.error||"Could not prepare revision chat. Original instructions unchanged.";}
+  update();
  });
- apply.className="gc-revision-apply";
- const row=document.createElement("div");row.className="gc-revision-actions";row.append(format,reset,copy,cancel,apply);
- draft.addEventListener("input",update);
- pane.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();}});
- pane.append(title,desc,label,count,notice,row);wrapper.append(open,pane);
- return {wrapper,update,close};
+ const paste=button("Paste revision",()=>{
+  if(!valid()||field.value!==original||applied!==null)return;
+  armed=true;field.focus();field.select();
+  notice.textContent="Press Ctrl+V (or use Paste) to replace the instructions with your copied revision. Over-limit text will be rejected. Review before Save.";
+ });
+ const undo=button("Undo revision",()=>{
+  if(!valid()||field.value!==applied)return;
+  const value=original;change(value);close();field.focus();
+ });
+ const cancel=button("Finish / cancel revision",()=>close());
+ // Intercept only a user-initiated paste armed by the explicit Paste revision action.
+ // Read only the clipboard payload of that event; never grant clipboard-read access.
+ const onPaste=e=>{
+  if(!armed)return;
+  e.preventDefault();e.stopImmediatePropagation();armed=false;
+  if(!valid()||field.value!==original){notice.textContent="Original instructions changed. Restart revision.";update();return;}
+  const value=e.clipboardData?.getData("text/plain");
+  if(!value||!value.trim()||value.length>limitFor(field)){notice.textContent="Revision is empty or exceeds the "+limitFor(field)+" character limit. Original unchanged.";update();return;}
+  applied=value;change(value);
+  if(field.value!==value){notice.textContent="The page changed the pasted revision. Review the native editor.";update();return;}
+  notice.textContent="Revision applied to the original editor. Review the wording and use the native Save button when ready.";update();
+ };
+ field.addEventListener("paste",onPaste);
+ wrapper.append(open,paste,undo,cancel,notice);
+ return {wrapper,update,close:()=>{field.removeEventListener("paste",onPaste);close();}};
 }
 function attachCounter(field){
  let entry=counters.get(field);

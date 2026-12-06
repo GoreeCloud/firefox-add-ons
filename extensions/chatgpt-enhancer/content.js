@@ -135,7 +135,10 @@ function closePanel(restore=true){
 }
 function toggle(restore=true){if(panel.hidden)openPanel();else closePanel(restore);}
 shadow.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){e.stopPropagation();toggle();}});
-browser.runtime.onMessage.addListener(m=>{if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}});
+browser.runtime.onMessage.addListener((m,sender)=>{
+ if(m?.type==="gc-toggle-library"){toggle();return Promise.resolve(true);}
+ if(m?.type==="gc-revision-draft"&&sender?.id===browser.runtime.id&&!sender.tab)return Promise.resolve(prepareRevisionDraft(m.text));
+});
 async function persist(op){
  const result=await browser.runtime.sendMessage({type:"gc-library-mutate",op});
  if(!result?.ok)throw Error(result?.error||"Library write failed");
@@ -217,6 +220,27 @@ function composer(){
   if(candidates.length)return candidates.length===1?candidates[0]:null;
  }
  return null;
+}
+// No request is submitted. The user reviews the prepared draft and presses Send.
+function prepareRevisionDraft(text){
+ if(location.href!=="https://chatgpt.com/?temporary-chat=true"||typeof text!=="string"||!text.trim()||text.length>40000)return "blocked";
+ const node=composer();
+ if(!node)return "waiting";
+ if(draftText(node)!=="")return "blocked";
+ node.focus();
+ if(composer()!==node||draftText(node)!==""||location.href!=="https://chatgpt.com/?temporary-chat=true")return "blocked";
+ if(node instanceof HTMLTextAreaElement){
+  if(node.maxLength>=0&&text.length>node.maxLength)return "blocked";
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(node,text);
+  node.dispatchEvent(new Event("input",{bubbles:true}));
+  if(node.value!==text)return "blocked";
+ }else{
+  const range=document.createRange();range.selectNodeContents(node);range.collapse(false);
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+  if(!document.execCommand("insertText",false,text))return "blocked";
+ }
+ dockMessage("Revision request prepared. Review the instructions and press Send when ready.");
+ return "inserted";
 }
 // One explicit selection, one clipboard write and at most one draft mutation.
 let inserting=false;

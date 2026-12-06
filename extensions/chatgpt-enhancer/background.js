@@ -34,6 +34,27 @@ function startTemporary(){
   temporaryPending=operation;
   return operation.finally(()=>{if(temporaryPending===operation)temporaryPending=null;});
 }
+// Explicit revision action: ephemeral handoff to one fresh Temporary Chat.
+let revisionPending=false;
+async function startRevision(text,limit){
+ if(typeof text!=="string"||!text.trim()||text.length>32000||!Number.isInteger(limit)||limit<1||limit>8000)return {ok:false,error:"Invalid revision request"};
+ if(revisionPending)return {ok:false,error:"A revision chat is already opening"};
+ revisionPending=true;
+ try{
+  const tab=await browser.tabs.create({url:TEMPORARY_CHAT_URL,active:true});
+  if(tab?.id==null)return {ok:false,error:"Revision tab unavailable"};
+  const prompt=GCEnhancer.instructionRevisionPrompt(text,limit);
+  for(let i=0;i<32;i++){
+   let result;
+   try{result=await browser.tabs.sendMessage(tab.id,{type:"gc-revision-draft",text:prompt},{frameId:0});}catch{}
+   if(result==="inserted")return {ok:true};
+   if(result==="blocked")break;
+   if(i<31)await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  return {ok:false,error:"Could not prepare revision in new tab. Original instructions unchanged."};
+ }catch{return {ok:false,error:"Could not open revision chat"};}
+ finally{revisionPending=false;}
+}
 browser.commands.onCommand.addListener(async name=>{
   if(name==="toggle-library"){const [tab]=await browser.tabs.query({active:true,currentWindow:true});await toggle(tab);}
   if(name==="start-temporary-chat")await startTemporary();
@@ -42,10 +63,11 @@ browser.commands.onCommand.addListener(async name=>{
 // Single extension-owned writer; no site credentials or network calls.
 const writeLibrary=globalThis.GCEnhancer.writer(browser.storage.local,"gcPromptsV1");
 browser.runtime.onMessage.addListener((message,sender)=>{
-  if(message?.type!=="gc-library-mutate"&&message?.type!=="gc-start-temporary-chat")return;
+  if(message?.type!=="gc-library-mutate"&&message?.type!=="gc-start-temporary-chat"&&message?.type!=="gc-start-revision")return;
   let allowed=false;
   try{allowed=sender.id===browser.runtime.id&&sender.frameId===0&&new URL(sender.url).origin==="https://chatgpt.com";}catch{}
   if(!allowed)return Promise.resolve({ok:false,error:message.type==="gc-library-mutate"?"Unauthorized library request":"Unauthorized Temporary Chat request"});
   if(message.type==="gc-start-temporary-chat")return startTemporary();
+  if(message.type==="gc-start-revision")return startRevision(message.text,message.limit);
   return writeLibrary(message.op).then(value=>message.op?.kind==="preference"?({ok:true,prefs:value}):({ok:true,prompts:value}),error=>({ok:false,error:error.message||"Library write failed"}));
 });
