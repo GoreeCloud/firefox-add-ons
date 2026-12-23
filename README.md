@@ -1,6 +1,10 @@
 # firefox-add-ons
 
-GoreeCloud Firefox add-ons collection. Initial repository baseline; no extension implementation is currently included.
+Add-ons for Firefox made for GoreeCloud.
+
+| Add-on | What it does | Status |
+| --- | --- | --- |
+| [Search](search/README.md) | Tells your own GoreeCloud Search which websites you open often | 0.1.0, not signed or released |
 
 ## License
 
