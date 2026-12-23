@@ -1,0 +1,34 @@
+name: Search add-on
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: search
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Counting and names
+        run: |
+          node --version
+          npm test
+      - name: The whole add-on in a real Firefox
+        run: |
+          firefox --version
+          timeout 240 python3 tests/firefox.py firefox
+      - name: Packing gives the same file twice
+        run: |
+          python3 pack.py "$RUNNER_TEMP/one"
+          python3 pack.py "$RUNNER_TEMP/two"
+          cmp "$RUNNER_TEMP"/one/*.zip "$RUNNER_TEMP"/two/*.zip

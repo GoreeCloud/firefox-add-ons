@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  --canvas: #f4f7fc; --surface: #fff; --text: #171b23; --soft: #50596a; --line: #6c7585;
+  --brand: #24489e; --on-brand: #fff; --quiet: #dfe8ff; --on-quiet: #14306f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0d1322; --surface: #151d30; --text: #f1f4fa; --soft: #b9c2d3; --line: #8a94a8;
+    --brand: #aec6ff; --on-brand: #0d2255; --quiet: #223a72; --on-quiet: #dfe8ff;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 1.5rem 1rem 3rem; background: var(--canvas); color: var(--text); font: 1rem/1.55 system-ui, sans-serif; }
+header, main { max-inline-size: 38rem; margin-inline: auto; }
+header { display: flex; align-items: center; gap: .75rem; margin-block-end: 1rem; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; letter-spacing: -.02em; }
+h2 { margin-block: 2rem .25rem; font-size: 1.125rem; }
+p { margin-block: .5rem; }
+label { display: block; margin-block: 1.5rem .5rem; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; }
+input { flex: 1 1 14rem; min-inline-size: 0; min-block-size: 3rem; padding-inline: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); color: inherit; font: inherit; }
+button { min-block-size: 3rem; padding-inline: 1.25rem; border: 1px solid transparent; border-radius: .75rem; background: var(--brand); color: var(--on-brand); font: inherit; font-weight: 650; cursor: pointer; }
+button.quiet { background: var(--quiet); color: var(--on-quiet); }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+summary { min-block-size: 2.75rem; padding-block: .5rem; cursor: pointer; }
+ul { margin: 0 0 1rem; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+#status:not(:empty) { margin-block: 1rem; padding-inline-start: .75rem; border-inline-start: 4px solid var(--brand); }
+#status.bad { border-color: #b3261e; }
+section p { color: var(--soft); }
+@media (forced-colors: active) { button { border-color: CanvasText; } }

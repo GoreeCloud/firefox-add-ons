@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoreeCloud Search: websites you open often</title>
+<link rel="stylesheet" href="options.css">
+<script type="module" src="options.js"></script>
+</head>
+<body>
+<header><img src="icon.svg" alt="" width="40" height="40"><h1>Websites you open often</h1></header>
+<main>
+<p>Your GoreeCloud Search can keep the websites you open on three different days. This add-on counts
+the days on this device and sends Search only the names of those websites.</p>
+<form id="connect">
+<label for="server">Address of your Search</label>
+<div class="row"><input id="server" type="text" inputmode="url" placeholder="search.example.org"
+ autocomplete="off" autocapitalize="none" spellcheck="false" required>
+<button type="submit">Connect</button></div>
+</form>
+<p id="status" role="status"></p>
+<section id="more" hidden>
+<h2>On this device</h2>
+<p id="count"></p>
+<details><summary>Show the names</summary><ul id="names"></ul></details>
+<div class="row">
+<button id="history" class="quiet" type="button" hidden>Include the last 30 days</button>
+<button id="forget" class="quiet" type="button">Forget them</button>
+</div>
+</section>
+<section>
+<h2>What stays private</h2>
+<p>Addresses of pages, times and searches are never kept or sent. Private windows are never counted.
+Banks, health, mail, shopping, dating and adult websites are left out by their names, so one can be
+missed. Search shows you everything it added.</p>
+</section>
+</main>
+</body>
+</html>
