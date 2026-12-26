@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GoreeCloud Search: websites you open often",
   "short_name": "GoreeCloud Search",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tells your own GoreeCloud Search the names of websites you open often, so that it can keep them for you.",
   "homepage_url": "https://github.com/GoreeCloud/firefox-add-ons",
   "icons": {

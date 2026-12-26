@@ -2,13 +2,13 @@
 
 An add-on for Firefox on computers and Android phones, and for browsers built on Firefox such as Zen. It counts on how many days you open a website and tells **your own** [GoreeCloud Search](https://github.com/GoreeCloud/search) the names of those that you open on three different days within 30. Search can then keep a copy of them for you to search.
 
-**Status:** 0.1.0, not signed and not released. Tested in Firefox 159 on Linux with an invented Search. Not yet tried on Android or in Zen.
+**Status:** 0.1.1, not signed and not released. Tested in Firefox 159 on Linux with an invented Search. Not yet tried on Android or in Zen.
 
 ## What it does with your data
 
 - It counts nothing until you connect it to your Search.
 - It keeps names of websites with their last three days, on this device. Never addresses of pages, times or searches.
-- Once a day it sends the names opened often to your Search, and to nobody else.
+- Once a day it sends the names opened often to your Search, and to nobody else. Search signs you out after a while; names then wait until you open it again.
 - It leaves out private windows, and by their names also banks, health, mail, shopping, dating and adult websites, sign-in pages and very large platforms. Names are all it goes by, so it can miss one. Search shows everything that it added and lets you remove it for good.
 - "Forget them" deletes what was counted. Removing the add-on deletes all it keeps.
 

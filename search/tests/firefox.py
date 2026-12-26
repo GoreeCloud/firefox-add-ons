@@ -46,10 +46,10 @@ class Pages(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"])).decode()
         asked.append({"path": self.path, "names": parse_qs(body, keep_blank_values=True)["names"][0],
-                      "cookie": self.headers["Cookie"], "says": self.headers["X-GoreeCloud-Search"],
+                      "cookie": self.headers["Cookie"], "says": self.headers["X-Search-Add-On"],
                       "referrer": self.headers["Referer"]})
         if not (state["signed_in"] and self.headers["Cookie"] == "session=1"):
-            self.answer(302, Location="https://chase.com/sign-in")
+            self.answer(401)
         elif state["on"]:
             self.send_response(204)
             self.end_headers()
@@ -210,8 +210,21 @@ try:
     state.update(on=True, signed_in=False)
     click("#connect button")
     text = look("return document.getElementById('status').textContent")
-    check("an expired sign-in is noticed", "sign in" in text, text)
+    check("an expired sign-in is noticed", asked[-1]["cookie"] == "session=1" and "learns" not in text, text)
+    check("once it has worked, that is no reason to worry", "next time you open Search" in text, text)
+    asked.clear()
+    look("""const known = await browser.storage.local.get();
+        known.days["one.example.com"] = given[0]; await browser.storage.local.set(known);""", earlier)
+    visit("one.example.com")
+    check("signed out, it does not ask again and again", not asked, asked)
     state["signed_in"] = True
+    visit(SEARCH)
+    check("opening Search sends what waited", [each["names"] for each in asked] == ["one.example.com"], asked)
+    visit(SEARCH)
+    check("and sends it once", len(asked) == 1, asked)
+    options()
+    text = look("return document.getElementById('status').textContent")
+    check("then it is connected again", text.startswith("Connected. Search now learns"), text)
     asked.clear()
     if folder := os.environ.get("PICTURES"):
         click("#connect button")

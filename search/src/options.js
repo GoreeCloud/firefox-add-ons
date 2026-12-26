@@ -4,7 +4,8 @@ const at = (id) => document.getElementById(id);
 const STATUS = {
   "ok": "Connected. Search now learns from this device.",
   "off": "Connected, but Search has this turned off. Open Search, choose \u201cMy websites\u201d and turn it on there.",
-  "signed-out": "Please sign in to Search in this browser. Then press Connect again.",
+  "signed-out": "Please open Search in this browser and sign in. The rest happens by itself.",
+  "later": "Connected. New names are sent the next time you open Search.",
   "refused": "Search refuses this account.",
   "missing": "This Search is too old, or this account may not keep websites.",
   "unreachable": "Search did not answer. Check the address and your connection.",
@@ -24,9 +25,11 @@ function say(text, bad = false) {
 }
 
 async function show() {
-  const { server = "", days = {}, status = "" } = await browser.storage.local.get();
+  const { server = "", days = {}, status: last = "", reported = "" } = await browser.storage.local.get();
+  // Being signed out is ordinary after a while, once it has worked.
+  const status = last === "signed-out" && reported ? "later" : last;
   if (server) at("server").value = server;
-  if (status) say(STATUS[status], status !== "ok");
+  if (status) say(STATUS[status], !["ok", "later"].includes(status));
   at("more").hidden = !server;
   const names = Object.entries(days).sort(([first], [second]) => first.localeCompare(second));
   const often = names.filter(([, known]) => known.length >= NEEDED).length;
@@ -57,7 +60,9 @@ at("connect").addEventListener("submit", async (event) => {
     say("Without this permission, the add-on cannot reach your Search.", true);
     return;
   }
-  await browser.storage.local.set({ server });
+  const known = await browser.storage.local.get({ server: "" });
+  // Another Search has heard nothing yet.
+  await browser.storage.local.set(known.server === server ? { server } : { server, sent: {}, reported: "" });
   await browser.runtime.sendMessage("report");
   await show();
 });
