@@ -19,7 +19,7 @@ async function send(server, names) {
     reply = await fetch(`${server}automatic/visited`, {
       method: "POST", credentials: "include", redirect: "manual", cache: "no-store",
       referrerPolicy: "no-referrer",
-      headers: { "X-GoreeCloud-Search": "add-on", "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "X-Search-Add-On": "add-on", "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ names: names.join(" ") }).toString(),
     });
   } catch {
@@ -29,13 +29,14 @@ async function send(server, names) {
   return { 204: "ok", 403: "refused", 404: "missing", 409: "off" }[reply.status] ?? "unreachable";
 }
 
-/** Send what is due. Also says once a day that this add-on counts, even without names. */
-async function report(now = false) {
+/** Send what is due. Also says once a day that this add-on counts, even without names.
+ * Search signs people out after a while, so the best moment is right after they opened it. */
+async function report(now = false, atSearch = false) {
   const known = await browser.storage.local.get(EMPTY);
   const today = dayOf(new Date());
   const names = due(known.days, known.sent, today);
   if (!known.server || (!now && ((!names.length && known.reported === today)
-      || Date.now() - known.tried < PATIENCE))) return known.status;
+      || (Date.now() - known.tried < PATIENCE && !(atSearch && known.status !== "ok"))))) return known.status;
   const status = await send(known.server, names);
   const news = { status, tried: Date.now() };
   if (status === "ok") {
@@ -50,9 +51,10 @@ async function report(now = false) {
 async function visited(address) {
   const { server, days } = await browser.storage.local.get(EMPTY);
   if (!server) return;
-  const name = siteName(new URL(address).hostname, new URL(server).hostname);
+  const host = new URL(address).hostname, own = new URL(server).hostname;
+  const name = siteName(host, own);
   if (name) await browser.storage.local.set({ days: note(days, name, dayOf(new Date())) });
-  await report();
+  await report(false, host === own);
 }
 
 /** Count the last 30 days of the history. Only possible on a computer, and only when asked. */
